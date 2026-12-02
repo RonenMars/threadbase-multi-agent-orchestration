@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned next, in order, and what is deferred with the signal that would bring it back.
+What has shipped, what is next, and what is deferred with the signal that would bring it back.
 Each milestone keeps the wire contract the streamer relies on: `orchestratorWorkflow`, `session-<id>`, the `agent-tasks` queue, the `userInput` signal, the `stage` query, and the existing event types and stages.
 
 ## Shipped
@@ -9,42 +9,24 @@ Each milestone keeps the wire contract the streamer relies on: `orchestratorWork
 - **M0 (2026-11-25):** progress delivery to the streamer works again ([#13](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/13)).
   The streamer now comes from npm as `@threadbase-sh/streamer`, so the integration scenarios run in CI without a sibling checkout.
   The streamer cancels `session-<id>` when a multi-agent session is stopped or killed.
+  `@threadbase-sh/agent-types` also comes from npm, replacing the submodule ([#21](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/21)).
+  The README documents the one-off command that ends orphaned `session-*` workflows.
 - **M1 (2026-11-25):** turns run on a product-agnostic engine in `src/engine/`, through the new `pipelineWorkflow` child ([#14](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/14), notes in [`release-notes/2026-11-25-engine-extract.md`](release-notes/2026-11-25-engine-extract.md)).
+- **M2 (2026-11-25):** the orchestrator continues as new between turns, so a long session keeps a bounded history ([#16](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/16), notes in [`release-notes/2026-11-25-continue-as-new.md`](release-notes/2026-11-25-continue-as-new.md)).
+- **M3 (2026-11-26):** the runtime seam, with a text runtime and a Claude Agent SDK runtime, a secret guard, roles as data in `roles.yaml` and the additive `projectPath` start argument ([#17](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/17), notes in [`release-notes/2026-11-25-runtime-seam.md`](release-notes/2026-11-25-runtime-seam.md)).
+- **M4 (2026-11-26):** durable human gates on the phone.
+  Sign-off is a real gate: Approve, Request changes or Stop ([#18](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/18), notes in [`release-notes/2026-11-26-human-gates.md`](release-notes/2026-11-26-human-gates.md)).
+- **M5 (2026-11-28):** reaching the rework cap opens a gate (accept anyway, retry on a stronger model, or stop) instead of overruling the reviewer ([#20](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/20), notes in [`release-notes/2026-11-28-rework-gate.md`](release-notes/2026-11-28-rework-gate.md)).
+  The per-turn spend cap that was planned with it is deferred, below.
+- **M6 (2026-11-28):** CI hardening ([#24](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/24), notes in [`release-notes/2026-11-28-hardened-ci.md`](release-notes/2026-11-28-hardened-ci.md)).
+  A diff-driven skip gate with a paths file replaces the `[skip-ci]` text tag.
+  gitleaks runs over the change's commits, next to `npm audit --omit=dev`.
+  Actions are pinned by SHA, with `permissions: contents: read` and concurrency groups.
 
 ## Next
 
-### M2: `continueAsNew` for long sessions
-
-- The orchestrator continues as new after a number of turns, or once its history length passes a threshold, carrying the pending queue and its counters.
-  Temporal histories grow with every turn, so a long session needs this to stay healthy.
-- Ids, signals and queries keep their names, so the streamer does not notice.
-- A 30-turn time-skipping test must not drop a queued input.
-
-### M3: runtime seam and roles
-
-- An `AgentRuntime` interface, with today's text agent as its first runtime.
-- A Claude Agent SDK runtime that works inside the session's project directory, with a tool allowlist, a per-agent budget and its cost reported back.
-- A secret guard inside SDK sessions: reads of `.env*`, `~/.ssh`, credential files and the streamer's config are refused, and secrets are masked in debug logs.
-- Roles as data in `roles.yaml` (model, runtime, tools, effort and prompt), keyed by any string; the worker and reviewer default to the text runtime.
-- An additive start argument, `orchestratorWorkflow(sessionId, opts?: { projectPath?: string })`, passed by the streamer.
-
-### M4: durable human gates on the phone
-
-- A `gate` phase waits for an answer with a timeout, takes its `onTimeout` option when none comes, and drops answers with a stale or unknown `gateId`.
-- An additive agent-types release adds `gate_open` and `gate_closed` events.
-- The streamer maps them onto its existing WS `permission` and `permission_cancelled` events and signals `gateAnswer` back, so the phone needs no change.
-- Sign-off becomes a real gate: Approve, Request changes (back to rework) or Stop.
-- Every turn still ends with `agent_output` at `done` or with `terminal_failure`, so the streamer's turn lock always releases.
-
-### M5: rework escalation
-
-- Reaching the rework cap opens a gate (accept anyway, retry on a stronger model, or stop) instead of sending the last draft with `reviewerOverruled`.
-
-### M6: CI hardening
-
-- A diff-driven skip gate with a paths file, replacing the `[skip-ci]` text tag.
-- gitleaks over the change's commits, and `npm audit --omit=dev`.
-- Actions pinned by SHA, `permissions: contents: read`, and concurrency groups.
+The next step is a real run of a multi-agent session from the mobile app, to prove the shipped milestones together.
+What it finds becomes the next milestone.
 
 ## Deferred
 
@@ -58,7 +40,8 @@ Each milestone keeps the wire contract the streamer relies on: `orchestratorWork
 
 ## Known gap
 
-The mobile app does not yet render `agent_output`, `terminal_failure` or stage events; answers reach the phone only through the conversation JSONL.
+The mobile app cannot yet open a multi-agent session or show its answer.
+The streamer side is closed ([threadbase-streamer#1337](https://github.com/RonenMars/threadbase-streamer/issues/1337)); the client side is open ([threadbase-mobile#1629](https://github.com/RonenMars/threadbase-mobile/issues/1629)).
 
 ## The wire types
 
