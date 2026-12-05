@@ -33,7 +33,10 @@ What it finds becomes the next milestone.
 - **Per-turn spend cap.** A cap over the runtimes' reported cost that ends the turn with `terminal_failure` and a reason. Dropped from M5 for now (2026-11-28). It needs pricing for the text runtime, which reports no cost.
 - **LLM-as-orchestrator.** The pipeline is a fixed list of phases. An LLM that picks the next phase comes once the static pipeline is proven in real traffic.
 - **Workflow state promotion.** The workflow keeps no conversation history; it rides in each `userInput` payload, composed by the streamer. Once cross-turn reasoning needs it, hold a compact summary plus a recent-turn buffer in the workflow.
+  Build it as progressive disclosure: a role gets the summary by default and fetches older detail only when it asks.
 - **Review memory (lessons and precedents).** Once gates produce decisions worth reusing.
+  Same shape: surface a short index of lessons, and load a full precedent only when a role asks for it.
+  Agent SDK sessions load no settings or skills from disk (`settingSources: []`), so this goes through an activity, not skills.
 - **Batches.** If the phone gets a batch UI.
 - **Postgres-backed progress event dedupe.** The streamer dedupes progress events in memory per session. Move to a Postgres unique-index table when duplicate UI blocks during restarts stop being acceptable, when the streamer needs more than one replica per session, or when live delivery needs an audit trail. Design: [`plans/postgres-dedupe.md`](plans/postgres-dedupe.md).
 - **Structured error codes on the streamer's PTY endpoints.** Multi-agent endpoints return `{error, code}`; the older PTY endpoints return only `{error}`. Retrofit them when the mobile app needs to tell PTY errors apart, a second consumer wants typed errors, or the untyped shape causes a real bug. Design: [`plans/structured-error-codes-retrofit.md`](plans/structured-error-codes-retrofit.md).
