@@ -43,7 +43,9 @@ What it finds becomes the next milestone.
 - **Review memory (lessons and precedents).** Once gates produce decisions worth reusing.
   Same shape: surface a short index of lessons, and load a full precedent only when a role asks for it.
   Agent SDK sessions load no settings or skills from disk (`settingSources: []`), so this goes through an activity, not skills.
+  Tracked in [#33](https://github.com/RonenMars/threadbase-multi-agent-orchestration/issues/33).
 - **Batches.** If the phone gets a batch UI.
+  Tracked in [#34](https://github.com/RonenMars/threadbase-multi-agent-orchestration/issues/34).
 - **Postgres-backed progress event dedupe.** The streamer dedupes progress events in memory per session. Move to a Postgres unique-index table when duplicate UI blocks during restarts stop being acceptable, when the streamer needs more than one replica per session, or when live delivery needs an audit trail. Design: [`plans/postgres-dedupe.md`](plans/postgres-dedupe.md).
   Tracked in [threadbase-streamer#1404](https://github.com/RonenMars/threadbase-streamer/issues/1404).
 - **Structured error codes on the streamer's PTY endpoints.** Multi-agent endpoints return `{error, code}`; the older PTY endpoints return only `{error}`. Retrofit them when the mobile app needs to tell PTY errors apart, a second consumer wants typed errors, or the untyped shape causes a real bug. Design: [`plans/structured-error-codes-retrofit.md`](plans/structured-error-codes-retrofit.md).
