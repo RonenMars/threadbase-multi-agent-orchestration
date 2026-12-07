@@ -57,8 +57,8 @@ async function runRole(call: AgentCall, input: AgentInput): Promise<{ result: Ag
 
 const errText = (err: unknown) => mask(err instanceof Error ? err.message : String(err));
 
-// --- Worker agent: takes a task, produces a draft ---------------------------
-export async function processTask(task: Task, call: AgentCall = { role: 'worker' }): Promise<Draft> {
+// --- Weaver agent: takes a task, produces a draft ---------------------------
+export async function processTask(task: Task, call: AgentCall = { role: 'weaver' }): Promise<Draft> {
   const ctx = Context.current();
   const startedAt = Date.now();
   ctx.log.info('processTask start', {
@@ -100,8 +100,8 @@ const VERDICT_SCHEMA = {
   additionalProperties: false,
 };
 
-// --- Reviewer agent: inspects a draft, returns a verdict --------------------
-export async function reviewTask(draft: Draft, call: AgentCall = { role: 'reviewer' }): Promise<Review> {
+// --- Burler agent: inspects a draft, returns a verdict --------------------
+export async function reviewTask(draft: Draft, call: AgentCall = { role: 'burler' }): Promise<Review> {
   const ctx = Context.current();
   const startedAt = Date.now();
   ctx.log.info('reviewTask start', {

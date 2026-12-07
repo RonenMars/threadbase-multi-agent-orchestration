@@ -10,7 +10,7 @@
 #   effort:         low | medium | high | xhigh | max. A text role with one
 #                   streams with room to think, and fails on a cut-off answer
 #   escalationModel, escalationEffort:
-#                   what "Retry on a stronger model" runs on. If the worker
+#                   what "Retry on a stronger model" runs on. If the weaver
 #                   names no model, that option is not offered
 #
 # agent-sdk only:
@@ -22,10 +22,10 @@
 #   maxTurns:       defaults to 50
 #   mcpServers:     { <name>: { url, headers? } }, HTTP servers only
 
-worker:
+weaver:
   runtime: text
   escalationModel: claude-opus-5-5
   escalationEffort: xhigh
 
-reviewer:
+burler:
   runtime: text

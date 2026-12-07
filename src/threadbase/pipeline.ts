@@ -71,8 +71,8 @@ const reworkCapGate: GatePhase = {
 
 export const threadbasePipeline: PipelineSpec = {
   phases: [
-    { kind: 'agent', role: 'worker' },
-    { kind: 'review', role: 'reviewer', maxRework: MAX_REWORK, exhausted: reworkCapGate },
+    { kind: 'agent', role: 'weaver' },
+    { kind: 'review', role: 'burler', maxRework: MAX_REWORK, exhausted: reworkCapGate },
     {
       kind: 'gate',
       name: 'sign-off',
@@ -93,7 +93,7 @@ export const threadbasePipeline: PipelineSpec = {
 const signOffOnlyPipeline: PipelineSpec = {
   phases: [
     threadbasePipeline.phases[0],
-    { kind: 'review', role: 'reviewer', maxRework: MAX_REWORK },
+    { kind: 'review', role: 'burler', maxRework: MAX_REWORK },
     threadbasePipeline.phases[2],
   ],
 };
@@ -187,7 +187,7 @@ export async function pipelineWorkflow(input: TurnInput): Promise<TurnResult> {
 
   const result = await runPipeline(spec, {
     async agent(phase, rework) {
-      const role = phase.kind === 'agent' ? phase.role : 'worker';
+      const role = phase.kind === 'agent' ? phase.role : 'weaver';
       // A stronger model at high effort can outlast the text tier's timeout.
       const proxy = rework?.escalate ? sdk : tier(role);
       draft = await proxy.processTask(rework
@@ -200,7 +200,7 @@ export async function pipelineWorkflow(input: TurnInput): Promise<TurnResult> {
       return draft.content;
     },
     async review(phase) {
-      const role = phase.kind === 'review' ? phase.role : 'reviewer';
+      const role = phase.kind === 'review' ? phase.role : 'burler';
       review = await tier(role).reviewTask(draft!, call(role));
       await note(role, review);
       return review;

@@ -13,10 +13,10 @@ function rolesFile(yaml: string, files: Record<string, string> = {}): string {
 }
 
 describe('roles', () => {
-  it('the shipped roles.yaml runs worker and reviewer as text', () => {
+  it('the shipped roles.yaml runs weaver and burler as text', () => {
     const roles = loadRoles(path.resolve(__dirname, '../../roles.yaml'));
-    expect(roles.worker.runtime).toBe('text');
-    expect(roles.reviewer.runtime).toBe('text');
+    expect(roles.weaver.runtime).toBe('text');
+    expect(roles.burler.runtime).toBe('text');
   });
 
   it('reads fields and loads the prompt file next to roles.yaml', () => {
@@ -30,12 +30,12 @@ describe('roles', () => {
   });
 
   it('defaults a missing runtime and an unknown role to text', () => {
-    const file = rolesFile('worker:\n  model: m\n');
-    expect(getRole('worker', file).runtime).toBe('text');
+    const file = rolesFile('weaver:\n  model: m\n');
+    expect(getRole('weaver', file).runtime).toBe('text');
     expect(getRole('nobody', file)).toEqual({ name: 'nobody', runtime: 'text' });
   });
 
   it('rejects an unknown runtime', () => {
-    expect(() => loadRoles(rolesFile('worker:\n  runtime: gpt\n'))).toThrow(/runtime "gpt"/);
+    expect(() => loadRoles(rolesFile('weaver:\n  runtime: gpt\n'))).toThrow(/runtime "gpt"/);
   });
 });
