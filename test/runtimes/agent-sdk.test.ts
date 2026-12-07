@@ -31,15 +31,16 @@ describe('agentSdkRuntime', () => {
   it('runs read-only, loads no settings, auto-approves only the role tools and returns cost', async () => {
     const seen: string[] = [];
     const out = await agentSdkRuntime.run(
-      { ...role, allow: ['Bash(git diff:*)'], mcpServers: { docs: { url: 'http://x/mcp' } }, maxBudgetUsd: 1, prompt: 'extra' },
+      { ...role, allow: ['Bash(git diff:*)', 'Bash(npm test:*)', 'mcp__docs__search'], mcpServers: { docs: { url: 'http://x/mcp' } }, maxBudgetUsd: 1, prompt: 'extra' },
       { prompt: 'p' },
       { cwd: '/repo', onMessage: (t) => seen.push(t) },
     );
     const o = sdk.options!;
     expect(o.cwd).toBe('/repo');
     expect(o.settingSources).toEqual([]);
-    expect(o.tools).toEqual(['Read', 'Grep', 'Glob']);
-    expect(o.allowedTools).toEqual(['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'mcp__docs']);
+    // A rule's tool must exist for the rule to matter, but only the rule's calls are approved.
+    expect(o.tools).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
+    expect(o.allowedTools).toEqual(['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(npm test:*)', 'mcp__docs__search', 'mcp__docs']);
     expect(o.permissionMode).toBe('dontAsk');
     expect(o.maxBudgetUsd).toBe(1);
     expect(o.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: 'extra' });

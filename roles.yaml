@@ -16,7 +16,7 @@
 # agent-sdk only:
 #   tools:          built-in tools the session may use, all auto-approved;
 #                   defaults to the read-only Read, Grep and Glob
-#   allow:          extra permission rules, e.g. "Bash(git diff:*)"
+#   allow:          permission rules, e.g. "Bash(git diff:*)"; the tool is made available and only matching calls are approved
 #   permissionMode: defaults to dontAsk, which refuses anything not allowed
 #   maxBudgetUsd:   the session stops once it has spent this much
 #   maxTurns:       defaults to 50

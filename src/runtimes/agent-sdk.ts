@@ -54,10 +54,13 @@ export const agentSdkRuntime: AgentRuntime = {
 
     const tools = role.tools ?? READ_ONLY_TOOLS;
     const mcpServers = role.mcpServers ?? {};
+    // A rule like "Bash(git diff:*)" only matters if its tool exists in the session, but it must
+    // not approve every call to that tool, so the tool is made available and left out of `allowedTools`.
+    const ruleTools = (role.allow ?? []).map((rule) => rule.split('(')[0]).filter((name) => !name.startsWith('mcp__'));
     const options: Options = {
       cwd: ctx.cwd,
       model: role.model ?? config.model,
-      tools,
+      tools: [...new Set([...tools, ...ruleTools])],
       allowedTools: [...tools, ...(role.allow ?? []), ...Object.keys(mcpServers).map((s) => `mcp__${s}`)],
       permissionMode: role.permissionMode ?? 'dontAsk',
       settingSources: [],

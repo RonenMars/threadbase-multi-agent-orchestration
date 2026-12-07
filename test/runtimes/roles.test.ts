@@ -19,6 +19,35 @@ describe('roles', () => {
     expect(roles.burler.runtime).toBe('text');
   });
 
+  describe('the code-writing set (roles.code.yaml, opt-in through ROLES_FILE)', () => {
+    const roles = () => loadRoles(path.resolve(__dirname, '../../roles.code.yaml'));
+    const WRITERS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
+
+    it('lets the weaver write files, in an agent-sdk session with a spending cap', () => {
+      const { weaver } = roles();
+      expect(weaver.runtime).toBe('agent-sdk');
+      expect(weaver.tools).toEqual(expect.arrayContaining(['Edit', 'Write']));
+      expect(weaver.maxBudgetUsd).toBeGreaterThan(0);
+      expect(weaver.prompt).toMatch(/\S/);
+    });
+
+    it('keeps the burler from editing files', () => {
+      const { burler } = roles();
+      expect(burler.runtime).toBe('agent-sdk');
+      for (const t of WRITERS) expect(burler.tools ?? []).not.toContain(t);
+      expect(burler.prompt).toMatch(/git diff/);
+    });
+
+    it('scopes Bash to named commands and never to the network or git history', () => {
+      for (const r of Object.values(roles())) {
+        expect(r.tools ?? []).not.toContain('Bash');
+        for (const rule of r.allow ?? []) {
+          expect(rule).toMatch(/^Bash\((git (diff|status|log)|npm (test|run typecheck)):\*\)$/);
+        }
+      }
+    });
+  });
+
   it('reads fields and loads the prompt file next to roles.yaml', () => {
     const file = rolesFile(
       'coder:\n  runtime: agent-sdk\n  model: m\n  prompt: coder.md\n  tools: [Read, Edit]\n  maxBudgetUsd: 2\n',
