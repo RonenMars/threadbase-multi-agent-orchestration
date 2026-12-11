@@ -93,7 +93,7 @@ describe('orchestratorWorkflow with a project path', () => {
   });
 
   it('without a path, never looks up runtimes, keeps the 5-minute tier and shows a note once', async () => {
-    const note = 'The weaver has no project directory for this session, so it ran without tools.';
+    const note = 'This session has no project directory, so the agent ran without tools.';
     const s = await startSession({ note, rejectFirst: true });
     await s.worker.runUntil(async () => {
       await s.signal('t2');
@@ -101,7 +101,7 @@ describe('orchestratorWorkflow with a project path', () => {
       await s.handle.cancel();
     });
 
-    // One rework: the worker runs twice, but the note shows once.
+    // One rework: the weaver runs twice, but the note shows once.
     expect(s.calls.map((c) => c.call)).toEqual([{ role: 'weaver' }, { role: 'burler' }, { role: 'weaver' }, { role: 'burler' }]);
     expect(s.lookups()).toBe(0);
     expect(await activityTimeouts('t2')).toMatchObject({ processTask: 300, reviewTask: 300 });

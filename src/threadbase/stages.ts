@@ -30,7 +30,7 @@ function output(stage: Stage, payload: AgentOutputPayload, attempt?: number): Pr
   };
 }
 
-/** The gate asked when the reviewer still rejects at the rework cap. It belongs to the review stage. */
+/** The gate asked when the burler still rejects at the rework cap. It belongs to the review stage. */
 export const REWORK_CAP_GATE = 'rework-cap';
 
 function gateStage(name: string | undefined): Stage {

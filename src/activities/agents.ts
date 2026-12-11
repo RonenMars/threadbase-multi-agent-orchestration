@@ -42,7 +42,7 @@ async function runRole(call: AgentCall, input: AgentInput): Promise<{ result: Ag
   const role = call.escalate ? escalated(base) : base;
   const sdk = role.runtime === 'agent-sdk' && !!call.cwd;
   const note = role.runtime === 'agent-sdk' && !call.cwd
-    ? `The ${role.name} has no project directory for this session, so it ran without tools.`
+    ? 'This session has no project directory, so the agent ran without tools.'
     : undefined;
   const key = sdk ? `${ctx.info.workflowExecution?.workflowId}:${call.cwd}` : undefined;
   const result = await withHeartbeat(key, (signal, beat) =>

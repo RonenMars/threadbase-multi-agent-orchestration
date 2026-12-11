@@ -57,7 +57,7 @@ describe('agent activities', () => {
       .toEqual({ taskId: 't1', approved: true, notes: 'ok' });
     vi.spyOn(runtimes.text, 'run').mockResolvedValue({ content: '```json\n{"approved":false,"notes":"fix"}\n```', costUsd: 0 });
     expect(await run(agents.reviewTask, { taskId: 't1', content: 'x' }))
-      .toMatchObject({ approved: false, notes: 'fix', note: expect.stringMatching(/^The burler /) });
+      .toMatchObject({ approved: false, notes: 'fix', note: expect.stringMatching(/no project directory/) });
   });
 
   it('makes a session limit non-retryable', async () => {

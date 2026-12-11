@@ -13,7 +13,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   },
 }));
 
-import { AgentLimitError, agentSdkRuntime, sessionEnv } from '../../src/runtimes/agent-sdk';
+import { AgentLimitError, agentSdkRuntime, bashOutsideRules, sessionEnv } from '../../src/runtimes/agent-sdk';
 import type { Role } from '../../src/roles';
 
 const role: Role = { name: 'coder', runtime: 'agent-sdk', model: 'm' };
@@ -72,6 +72,28 @@ describe('agentSdkRuntime', () => {
     expect(await call('Read', { file_path: '.env' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
     expect(await call('Agent', {}, 'a1')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
     expect(await call('Read', { file_path: 'src/a.ts' })).toEqual({});
+  });
+
+  it('refuses every Bash command outside the role rules, read-only ones and acceptEdits ones included', async () => {
+    await agentSdkRuntime.run(
+      { ...role, allow: ['Bash(git diff:*)', 'Bash(npm test)'], permissionMode: 'acceptEdits' }, { prompt: 'p' }, { cwd: '/repo' });
+    const hook = sdk.options!.hooks!.PreToolUse![0].hooks[0];
+    const bash = (command: string) => hook(
+      { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: 'u', session_id: 's', transcript_path: '', cwd: '/repo' } as never,
+      'u', { signal: new AbortController().signal });
+    const denied = { hookSpecificOutput: { permissionDecision: 'deny' } };
+    for (const c of ['cat notes.txt', 'ls', 'touch x', 'rm -rf src', 'mv a b', 'sed -i s/a/b/ f', 'git diff; cat x', 'git diff && ls',
+      'git diff $(cat x)', 'git diff > x', 'git difftool', 'npm test --watch', 'FOO=1 git diff']) {
+      expect(await bash(c), c).toMatchObject(denied);
+    }
+    for (const c of ['git diff', 'git diff --stat HEAD~1', ' git diff ', 'npm test']) expect(await bash(c), c).toEqual({});
+  });
+
+  it('leaves Bash ungated when the role lists Bash as a tool', () => {
+    expect(bashOutsideRules({ tools: ['Bash'] }, 'cat x')).toBeUndefined();
+    expect(bashOutsideRules({ allow: ['Bash'] }, 'cat x')).toBeUndefined();
+    expect(bashOutsideRules({ allow: ['Bash(git log *)'] }, 'git log -1')).toBeUndefined();
+    expect(bashOutsideRules({}, 'git log')).toBeDefined();
   });
 
   it('filters secret files out of Grep output', async () => {

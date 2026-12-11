@@ -1,7 +1,7 @@
 // src/threadbase/pipeline.ts
 //
-// ONE-SHOT child workflow per user turn: the Threadbase pipeline (worker →
-// reviewer, up to 2 reworks → sign-off) run by the engine. It replaces
+// ONE-SHOT child workflow per user turn: the Threadbase pipeline (weaver →
+// burler, up to 2 reworks → sign-off) run by the engine. It replaces
 // `turnWorkflow` for new turns and emits the same events in the same order.
 //
 // Determinism rules:
