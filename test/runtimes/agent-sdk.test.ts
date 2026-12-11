@@ -83,7 +83,8 @@ describe('agentSdkRuntime', () => {
       'u', { signal: new AbortController().signal });
     const denied = { hookSpecificOutput: { permissionDecision: 'deny' } };
     for (const c of ['cat notes.txt', 'ls', 'touch x', 'rm -rf src', 'mv a b', 'sed -i s/a/b/ f', 'git diff; cat x', 'git diff && ls',
-      'git diff $(cat x)', 'git diff > x', 'git difftool', 'npm test --watch', 'FOO=1 git diff']) {
+      'git diff $(cat x)', 'git diff > x', 'git difftool', 'npm test --watch', 'FOO=1 git diff',
+      'git diff --no-index /etc/hosts /dev/null', 'git diff --output=x', 'git diff "--output=x"', 'git diff --ext-diff']) {
       expect(await bash(c), c).toMatchObject(denied);
     }
     for (const c of ['git diff', 'git diff --stat HEAD~1', ' git diff ', 'npm test']) expect(await bash(c), c).toEqual({});
@@ -91,9 +92,10 @@ describe('agentSdkRuntime', () => {
 
   it('leaves Bash ungated when the role lists Bash as a tool', () => {
     expect(bashOutsideRules({ tools: ['Bash'] }, 'cat x')).toBeUndefined();
-    expect(bashOutsideRules({ allow: ['Bash'] }, 'cat x')).toBeUndefined();
+    for (const rule of ['Bash', 'Bash(*)', 'Bash(:*)']) expect(bashOutsideRules({ allow: [rule] }, 'cat x'), rule).toBeUndefined();
     expect(bashOutsideRules({ allow: ['Bash(git log *)'] }, 'git log -1')).toBeUndefined();
     expect(bashOutsideRules({}, 'git log')).toBeDefined();
+    expect(bashOutsideRules({ allow: ['Bash(git log:*)'] }, 'git log --output=x')).toBeDefined();
   });
 
   it('filters secret files out of Grep output', async () => {

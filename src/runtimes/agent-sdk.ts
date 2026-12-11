@@ -29,14 +29,20 @@ export function sessionEnv(env = process.env): Record<string, string> {
  * Why a Bash command falls outside the role's "Bash(...)" rules, or undefined to let it through.
  * The SDK approves read-only commands (cat, ls) and, under acceptEdits, rm/mv/cp/sed without
  * any rule, so a role whose Bash comes only from rules must refuse those here: a hook deny
- * wins over every permission mode. A role with Bash in `tools`, or a bare "Bash" rule, is not gated.
+ * wins over every permission mode. A role with Bash in `tools`, or a "Bash", "Bash(*)" or
+ * "Bash(:*)" rule, is not gated.
  */
 export function bashOutsideRules(role: Pick<Role, 'tools' | 'allow'>, command: string): string | undefined {
   const allow = role.allow ?? [];
-  if (role.tools?.includes('Bash') || allow.includes('Bash')) return undefined;
+  if (role.tools?.includes('Bash') || allow.some((r) => /^Bash(\(:?\*\))?$/.test(r))) return undefined;
   const cmd = command.trim();
   // ponytail: no shell operators at all, so `git diff; cat x` cannot ride on an approved prefix.
   if (/[;&|`$<>()\n\\]/.test(cmd)) return 'run one command on its own, with no shell operators, redirects or substitutions';
+  // The shell drops quotes, so `"--output=x"` reaches git as --output=x: compare without them.
+  const args = cmd.split(/\s+/).map((a) => a.replace(/['"]/g, ''));
+  if (args.some((a) => a === '--no-index' || a === '--ext-diff' || a.startsWith('--output'))) {
+    return '--no-index, --ext-diff and --output reach outside the project or write files';
+  }
   const ok = allow.some((rule) => {
     const m = /^Bash\((.+)\)$/.exec(rule);
     if (!m) return false;
