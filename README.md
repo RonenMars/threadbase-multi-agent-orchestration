@@ -1,7 +1,7 @@
 # threadbase-orchestration
 
 The Temporal worker behind Threadbase's multi-agent mode.
-Each streamer session runs one long-lived workflow, and each message the phone sends runs a turn through a pipeline of agents (worker → reviewer → sign-off), with every step retried by Temporal and the whole session surviving crashes.
+Each streamer session runs one long-lived workflow, and each message the phone sends runs a turn through a pipeline of agents (weaver → burler → sign-off), with every step retried by Temporal and the whole session surviving crashes.
 
 ```
 phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ this worker (agent activities → Claude)
@@ -14,9 +14,9 @@ phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ thi
 - **tb-streamer starts the session.** With `MULTI_AGENT_FLOW=true`, it starts `orchestratorWorkflow(sessionId, { projectPath })` with id `session-<sessionId>` on the `agent-tasks` queue.
   The second argument is optional; a streamer that sends `[sessionId]` alone gets text agents only.
 - **Each message is a `userInput` signal.** The orchestrator queues signals and runs them one at a time as child `pipelineWorkflow`s.
-- **A turn moves through stages:** `processing` (worker drafts), `review` (reviewer scores), `rework` (worker revises, up to 2 times), `sign-off`, `done`.
+- **A turn moves through stages:** `processing` (weaver drafts), `review` (burler scores), `rework` (weaver revises, up to 2 times), `sign-off`, `done`.
 - **Two gates ask a human,** as cards the phone answers through the `gateAnswer` signal.
-  If the reviewer still rejects after 2 reworks, the rework-cap gate offers Accept anyway (releases the answer with no sign-off), Retry on a stronger model, or Stop, and stops after 12 hours unanswered.
+  If the burler still rejects after 2 reworks, the rework-cap gate offers Accept anyway (releases the answer with no sign-off), Retry on a stronger model, or Stop, and stops after 12 hours unanswered.
   Sign-off offers Approve, Request changes or Stop, and approves after 12 hours unanswered.
 - **Progress goes back by webhook.** Every stage change and agent answer is POSTed to `PROGRESS_WEBHOOK_URL/<sessionId>/progress`, signed as described below.
 - **Every turn ends** with an `agent_output` at `done` or a `terminal_failure`, which releases the streamer's turn lock.
@@ -39,10 +39,10 @@ The full scheme is in [`signed-http-webhook-guide.md`](signed-http-webhook-guide
 
 ## Roles
 
-`roles.yaml` defines each role a pipeline names (`worker`, `reviewer`): its runtime, model, prompt file and, for agent sessions, tools and limits.
+`roles.yaml` defines each role a pipeline names (`weaver`, `burler`): its runtime, model, prompt file and, for agent sessions, tools and limits.
 The file's header lists every field.
 It is read on each turn, so an edit applies to the next one.
-The worker's `escalationModel` and `escalationEffort` set what "Retry on a stronger model" runs on (Claude Opus 5.5 at `xhigh` as shipped); without a model the option is not offered.
+The weaver's `escalationModel` and `escalationEffort` set what "Retry on a stronger model" runs on (Claude Opus 5.5 at `xhigh` as shipped); without a model the option is not offered.
 
 - **`text`** (the default for both roles) makes one model call with no tools.
 - **`agent-sdk`** runs a Claude Agent SDK session in the session's project directory.
@@ -62,7 +62,7 @@ The worker's `escalationModel` and `escalationEffort` set what "Retry on a stron
 |---|---|
 | `src/engine/` | The product-agnostic phase loop: agent, review with rework, gate |
 | `src/threadbase/orchestrator.ts` | The session workflow: signal queue, one turn at a time |
-| `src/threadbase/pipeline.ts` | One turn: the worker → reviewer → rework → sign-off spec, run by the engine |
+| `src/threadbase/pipeline.ts` | One turn: the weaver → burler → rework → sign-off spec, run by the engine |
 | `src/threadbase/stages.ts` | Maps engine events onto the agent-types stages |
 | `src/threadbase/signals.ts` | `userInput` signal, `stage` and `queueDepth` queries |
 | `src/threadbase/progress.ts` | The signed progress webhook |

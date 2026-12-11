@@ -1,0 +1,47 @@
+# Roles for a session that writes code. Not loaded by default:
+#
+#   ROLES_FILE=roles.code.yaml npm run worker
+#
+# Run it only in a disposable container or VM with no network and no host credentials,
+# on a throwaway worktree, never on a checkout you care about.
+#
+# The weaver edits files in the session's project directory, and `npm test` runs
+# whatever that directory holds: the weaver can write the test files it then executes,
+# so `Edit`, `Write` and `Bash(npm test:*)` together mean arbitrary code execution
+# with the worker's permissions. Denying edits to package.json would not close that.
+# This file is not a sandbox, and the session still receives ANTHROPIC_* from the worker.
+#
+# Bash is tripwire-guarded, not sandboxed. Each rule below approves one command
+# prefix and everything else is refused by the worker's PreToolUse hook, read-only
+# commands (cat, ls) and shell operators (;, &&, |, $(), >) included. The hook also
+# refuses --no-index, --ext-diff and --output, but a prefix still takes every other
+# flag, so keep the list short.
+# Edit the npm rules to match the project's own commands.
+#
+# No rule here commits or pushes, and the prompt tells the weaver not to; the person
+# who owns the branch reviews the working tree and does that.
+
+weaver:
+  runtime: agent-sdk
+  prompt: prompts/weaver.md
+  tools: [Read, Grep, Glob, Edit, Write]
+  allow:
+    - "Bash(git status:*)"
+    - "Bash(git diff:*)"
+    - "Bash(npm test:*)"
+    - "Bash(npm run typecheck:*)"
+  maxTurns: 60
+  maxBudgetUsd: 5
+  escalationModel: claude-opus-5-5
+  escalationEffort: xhigh
+
+burler:
+  runtime: agent-sdk
+  prompt: prompts/burler.md
+  tools: [Read, Grep, Glob]
+  allow:
+    - "Bash(git status:*)"
+    - "Bash(git diff:*)"
+    - "Bash(git log:*)"
+  maxTurns: 30
+  maxBudgetUsd: 1

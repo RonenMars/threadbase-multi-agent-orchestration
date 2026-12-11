@@ -13,10 +13,39 @@ function rolesFile(yaml: string, files: Record<string, string> = {}): string {
 }
 
 describe('roles', () => {
-  it('the shipped roles.yaml runs worker and reviewer as text', () => {
+  it('the shipped roles.yaml runs weaver and burler as text', () => {
     const roles = loadRoles(path.resolve(__dirname, '../../roles.yaml'));
-    expect(roles.worker.runtime).toBe('text');
-    expect(roles.reviewer.runtime).toBe('text');
+    expect(roles.weaver.runtime).toBe('text');
+    expect(roles.burler.runtime).toBe('text');
+  });
+
+  describe('the code-writing set (roles.code.yaml, opt-in through ROLES_FILE)', () => {
+    const roles = () => loadRoles(path.resolve(__dirname, '../../roles.code.yaml'));
+    const WRITERS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
+
+    it('lets the weaver write files, in an agent-sdk session with a spending cap', () => {
+      const { weaver } = roles();
+      expect(weaver.runtime).toBe('agent-sdk');
+      expect(weaver.tools).toEqual(expect.arrayContaining(['Edit', 'Write']));
+      expect(weaver.maxBudgetUsd).toBeGreaterThan(0);
+      expect(weaver.prompt).toMatch(/\S/);
+    });
+
+    it('keeps the burler from editing files', () => {
+      const { burler } = roles();
+      expect(burler.runtime).toBe('agent-sdk');
+      for (const t of WRITERS) expect(burler.tools ?? []).not.toContain(t);
+      expect(burler.prompt).toMatch(/git diff/);
+    });
+
+    it('scopes Bash to named commands and never to the network or git history', () => {
+      for (const r of Object.values(roles())) {
+        expect(r.tools ?? []).not.toContain('Bash');
+        for (const rule of r.allow ?? []) {
+          expect(rule).toMatch(/^Bash\((git (diff|status|log)|npm (test|run typecheck)):\*\)$/);
+        }
+      }
+    });
   });
 
   it('reads fields and loads the prompt file next to roles.yaml', () => {
@@ -30,12 +59,12 @@ describe('roles', () => {
   });
 
   it('defaults a missing runtime and an unknown role to text', () => {
-    const file = rolesFile('worker:\n  model: m\n');
-    expect(getRole('worker', file).runtime).toBe('text');
+    const file = rolesFile('weaver:\n  model: m\n');
+    expect(getRole('weaver', file).runtime).toBe('text');
     expect(getRole('nobody', file)).toEqual({ name: 'nobody', runtime: 'text' });
   });
 
   it('rejects an unknown runtime', () => {
-    expect(() => loadRoles(rolesFile('worker:\n  runtime: gpt\n'))).toThrow(/runtime "gpt"/);
+    expect(() => loadRoles(rolesFile('weaver:\n  runtime: gpt\n'))).toThrow(/runtime "gpt"/);
   });
 });

@@ -10,22 +10,23 @@
 #   effort:         low | medium | high | xhigh | max. A text role with one
 #                   streams with room to think, and fails on a cut-off answer
 #   escalationModel, escalationEffort:
-#                   what "Retry on a stronger model" runs on. If the worker
+#                   what "Retry on a stronger model" runs on. If the weaver
 #                   names no model, that option is not offered
 #
 # agent-sdk only:
 #   tools:          built-in tools the session may use, all auto-approved;
 #                   defaults to the read-only Read, Grep and Glob
-#   allow:          extra permission rules, e.g. "Bash(git diff:*)"
+#   allow:          permission rules, e.g. "Bash(git diff:*)"; the tool is made available and
+#                   any call outside the rules is refused, even a read-only one
 #   permissionMode: defaults to dontAsk, which refuses anything not allowed
 #   maxBudgetUsd:   the session stops once it has spent this much
 #   maxTurns:       defaults to 50
 #   mcpServers:     { <name>: { url, headers? } }, HTTP servers only
 
-worker:
+weaver:
   runtime: text
   escalationModel: claude-opus-5-5
   escalationEffort: xhigh
 
-reviewer:
+burler:
   runtime: text

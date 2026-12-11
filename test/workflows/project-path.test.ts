@@ -36,7 +36,7 @@ async function startSession(opts: { projectPath?: string; note?: string; rejectF
     taskQueue,
     workflowsPath,
     activities: {
-      roleRuntimes: async () => { runtimeLookups++; return { worker: 'agent-sdk', reviewer: 'text' }; },
+      roleRuntimes: async () => { runtimeLookups++; return { weaver: 'agent-sdk', burler: 'text' }; },
       processTask: async (task: { id: string }, call?: AgentCall) => {
         calls.push({ activity: 'processTask', call });
         return { taskId: task.id, content: 'draft', ...(opts.note ? { note: opts.note } : {}) };
@@ -83,8 +83,8 @@ describe('orchestratorWorkflow with a project path', () => {
     });
 
     expect(s.calls).toEqual([
-      { activity: 'processTask', call: { role: 'worker', cwd: '/repo' } },
-      { activity: 'reviewTask', call: { role: 'reviewer', cwd: '/repo' } },
+      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo' } },
+      { activity: 'reviewTask', call: { role: 'burler', cwd: '/repo' } },
     ]);
     expect(s.lookups()).toBe(1);
     expect(await activityTimeouts('t1')).toMatchObject({ processTask: 1800, reviewTask: 300 });
@@ -93,7 +93,7 @@ describe('orchestratorWorkflow with a project path', () => {
   });
 
   it('without a path, never looks up runtimes, keeps the 5-minute tier and shows a note once', async () => {
-    const note = 'The worker has no project directory for this session, so it ran without tools.';
+    const note = 'This session has no project directory, so the agent ran without tools.';
     const s = await startSession({ note, rejectFirst: true });
     await s.worker.runUntil(async () => {
       await s.signal('t2');
@@ -101,8 +101,8 @@ describe('orchestratorWorkflow with a project path', () => {
       await s.handle.cancel();
     });
 
-    // One rework: the worker runs twice, but the note shows once.
-    expect(s.calls.map((c) => c.call)).toEqual([{ role: 'worker' }, { role: 'reviewer' }, { role: 'worker' }, { role: 'reviewer' }]);
+    // One rework: the weaver runs twice, but the note shows once.
+    expect(s.calls.map((c) => c.call)).toEqual([{ role: 'weaver' }, { role: 'burler' }, { role: 'weaver' }, { role: 'burler' }]);
     expect(s.lookups()).toBe(0);
     expect(await activityTimeouts('t2')).toMatchObject({ processTask: 300, reviewTask: 300 });
     const notes = s.emitted.filter((e) => e.type === 'agent_output' && (e.payload as { content?: string })?.content === note);
@@ -124,6 +124,6 @@ describe('orchestratorWorkflow with a project path', () => {
     const [, carried] = cont.input!.payloads!.map((p) => defaultPayloadConverter.fromPayload(p));
     expect(carried).toMatchObject({ projectPath: '/repo' });
     // The 21st turn ran in the second run and still got the path.
-    expect(s.calls.filter((c) => c.activity === 'processTask').at(-1)!.call).toEqual({ role: 'worker', cwd: '/repo' });
+    expect(s.calls.filter((c) => c.activity === 'processTask').at(-1)!.call).toEqual({ role: 'weaver', cwd: '/repo' });
   }, 120_000);
 });

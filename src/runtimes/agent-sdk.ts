@@ -6,6 +6,7 @@
 
 import { query, type HookCallback, type Options, type SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { config } from '../shared/config';
+import type { Role } from '../roles';
 import type { AgentRuntime } from './index';
 import { guardToolUse, mask, redactGrep } from './secrets';
 
@@ -24,10 +25,39 @@ export function sessionEnv(env = process.env): Record<string, string> {
   return out;
 }
 
-function secretGuard(cwd: string): HookCallback {
+/**
+ * Why a Bash command falls outside the role's "Bash(...)" rules, or undefined to let it through.
+ * The SDK approves read-only commands (cat, ls) and, under acceptEdits, rm/mv/cp/sed without
+ * any rule, so a role whose Bash comes only from rules must refuse those here: a hook deny
+ * wins over every permission mode. A role with Bash in `tools`, or a "Bash", "Bash(*)" or
+ * "Bash(:*)" rule, is not gated.
+ */
+export function bashOutsideRules(role: Pick<Role, 'tools' | 'allow'>, command: string): string | undefined {
+  const allow = role.allow ?? [];
+  if (role.tools?.includes('Bash') || allow.some((r) => /^Bash(\(:?\*\))?$/.test(r))) return undefined;
+  const cmd = command.trim();
+  // ponytail: no shell operators at all, so `git diff; cat x` cannot ride on an approved prefix.
+  if (/[;&|`$<>()\n\\]/.test(cmd)) return 'run one command on its own, with no shell operators, redirects or substitutions';
+  // The shell drops quotes, so `"--output=x"` reaches git as --output=x: compare without them.
+  const args = cmd.split(/\s+/).map((a) => a.replace(/['"]/g, ''));
+  if (args.some((a) => a === '--no-index' || a === '--ext-diff' || a.startsWith('--output'))) {
+    return '--no-index, --ext-diff and --output reach outside the project or write files';
+  }
+  const ok = allow.some((rule) => {
+    const m = /^Bash\((.+)\)$/.exec(rule);
+    if (!m) return false;
+    const prefix = m[1].replace(/(:\*| \*|\*)$/, '');
+    return prefix === m[1] ? cmd === prefix : cmd === prefix || cmd.startsWith(`${prefix} `);
+  });
+  return ok ? undefined : `"${cmd.split(/\s+/).slice(0, 2).join(' ')}" is not one of this role's Bash rules`;
+}
+
+function secretGuard(cwd: string, role: Role): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    const reason = guardToolUse(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, cwd, !!input.agent_id);
+    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+    const reason = (input.tool_name === 'Bash' ? bashOutsideRules(role, String(toolInput.command ?? '')) : undefined) ??
+      guardToolUse(input.tool_name, toolInput, cwd, !!input.agent_id);
     if (!reason) return {};
     return {
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
@@ -54,10 +84,14 @@ export const agentSdkRuntime: AgentRuntime = {
 
     const tools = role.tools ?? READ_ONLY_TOOLS;
     const mcpServers = role.mcpServers ?? {};
+    // A rule like "Bash(git diff:*)" only matters if its tool exists in the session, but it must
+    // not approve every call to that tool, so the tool is made available, left out of `allowedTools`,
+    // and the PreToolUse hook refuses any command outside the rules (see bashOutsideRules).
+    const ruleTools = (role.allow ?? []).map((rule) => rule.split('(')[0]).filter((name) => !name.startsWith('mcp__'));
     const options: Options = {
       cwd: ctx.cwd,
       model: role.model ?? config.model,
-      tools,
+      tools: [...new Set([...tools, ...ruleTools])],
       allowedTools: [...tools, ...(role.allow ?? []), ...Object.keys(mcpServers).map((s) => `mcp__${s}`)],
       permissionMode: role.permissionMode ?? 'dontAsk',
       settingSources: [],
@@ -71,7 +105,7 @@ export const agentSdkRuntime: AgentRuntime = {
       abortController,
       env: sessionEnv(),
       hooks: {
-        PreToolUse: [{ hooks: [secretGuard(ctx.cwd)] }],
+        PreToolUse: [{ hooks: [secretGuard(ctx.cwd, role)] }],
         PostToolUse: [{ matcher: 'Grep', hooks: [grepRedactor(ctx.cwd)] }],
       },
       stderr: (data) => ctx.log?.(mask(data)),
