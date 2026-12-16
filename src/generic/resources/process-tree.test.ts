@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupTree, launchConfined, recordPath, scanTree } from "./process-tree";
+import { assertNoProcess, cleanupTree, launchConfined, processInfo, recordPath, scanTree } from "./process-tree";
 import { fixture } from "./test-support";
 
 const f = fixture();
@@ -83,6 +83,7 @@ describe("single use of ids (M5)", () => {
     const a = f.attempt(), c = await f.doubtful(a.marker);
     await expect(f.launch(a, "/usr/bin/touch", ran("doubt"))).rejects.toMatchObject({ code: "EEXIST" });
     expect(fs.existsSync(ran("doubt"))).toBe(false);
+    expect(fs.existsSync(a.claimFile)).toBe(false); // refused before spawn: nothing in doubt, the claim is dropped
     expect(await f.alive(c.pid!)).toBe(true);
   });
   it("lets exactly one of several concurrent launches win; the losers signal nothing", async () => {
@@ -120,7 +121,7 @@ describe("probe and task under one id (J3)", () => {
 describe("one launch per ids at a time (J3)", () => {
   it("refuses while another process holds the claim, and starts nothing", async () => {
     const a = f.attempt();
-    fs.writeFileSync(path.join(a.recordDir, `${a.marker}.launching`), "");
+    fs.writeFileSync(a.claimFile, "");
     await expect(f.launch(a, "/bin/sleep", "30")).rejects.toMatchObject({ code: "EEXIST" });
     expect(fs.existsSync(recordPath(a.recordDir, a.ids))).toBe(false);
   });
@@ -130,4 +131,40 @@ describe("one launch per ids at a time (J3)", () => {
     expect(r.filter((x) => x.status === "fulfilled").length).toBe(1);
     expect((await cleanupTree(a.ids, a.recordDir, 0)).complete).toBe(true);
   });
+});
+
+describe("one launch per ids across processes (J3)", () => {
+  it("starts exactly one of two processes launching the same ids from two record folders, probe or task, 20 rounds", async () => {
+    const p = f.role("launcher"), q = f.role("launcher"), won: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const a = f.attempt(), b = { ...a, recordDir: f.sub(`records-x${i}`), launch: i % 2 ? "probe" : "task" }, argv = ["/bin/sleep", "30"];
+      p.send({ ...a, argv });
+      q.send({ ...b, argv });
+      const r = [await p.line(), await q.line()];
+      won.push(r.filter((x) => x === "won").length);
+      for (const x of r) if (x !== "won") expect(x).toMatch(/EEXIST|still has 1 live/);
+      expect((await cleanupTree(a.ids, a.recordDir, 0)).complete).toBe(true);
+      expect((await cleanupTree(a.ids, b.recordDir, 0, 5000, b.launch as "probe" | "task")).complete).toBe(true);
+    }
+    expect(won).toEqual(Array(20).fill(1));
+  }, 120_000);
+});
+
+describe("a launch that fails after spawn (J2)", () => {
+  it("keeps the claim and refuses the ids, since its leader may still start", async () => {
+    const a = f.attempt();
+    // Every mach-lookup denied: the leader runs but never becomes a member. The comment satisfies the marker check.
+    fs.writeFileSync(a.profilePath, `(version 1)(allow default)(deny mach-lookup)\n; (allow mach-lookup (global-name "${a.marker}"))\n`);
+    await expect(f.launch(a, "/bin/sleep", "600")).rejects.toThrow(/never entered/);
+    const { leader } = JSON.parse(read(recordPath(a.recordDir, a.ids)));
+    try {
+      expect(fs.existsSync(a.claimFile)).toBe(true);
+      await expect(assertNoProcess(a.ids, a.claimDir)).rejects.toMatchObject({ code: "EEXIST" });
+      await expect(f.launch(a, "/usr/bin/touch", path.join(f.work, "relaunched"))).rejects.toMatchObject({ code: "EEXIST" });
+      expect(fs.existsSync(path.join(f.work, "relaunched"))).toBe(false);
+    } finally {
+      // Not a member, so cleanup by marker cannot see it: stop the leader this test started, by pid and start time.
+      if ((await processInfo(leader.pid))?.startUs === leader.startUs) process.kill(leader.pid, "SIGKILL");
+    }
+  }, 30_000);
 });

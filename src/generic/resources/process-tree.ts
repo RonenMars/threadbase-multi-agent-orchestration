@@ -39,9 +39,15 @@ export const scanTree = (marker: string) => helper<ProcInfo[]>({ cmd: "scan", ma
 /** Values stay in memory; never log them. */
 export const processArgs = (pid: number) => helper<{ args?: string[]; env?: string[]; errno?: number }>({ cmd: "procargs", pid });
 
-/** Throws while any process is, or may be, the attempt's. The code is the one an existing record gives. */
-export async function assertNoProcess(ids: AttemptIds): Promise<void> {
-  assertNotLaunching(attemptMarker(ids));
+/**
+ * Throws while any process is, or may be, the attempt's, also while a launch of it holds its claim in claimDir, the
+ * host's claim folder: under way in any process, or cut off and kept until an operator removes it. The code is EEXIST.
+ */
+export async function assertNoProcess(ids: AttemptIds, claimDir: string): Promise<void> {
+  const marker = attemptMarker(ids), claim = `${marker}.launching`;
+  assertNotLaunching(marker);
+  // Before the process check: a launch that has no claim by now has ended, as a member the check sees or as nothing.
+  if (fs.readdirSync(claimDir).includes(claim)) throw Object.assign(new Error(`a launch of ${marker} is under way or was cut off: ${path.join(claimDir, claim)} exists. When no process launches it and cleanupTree reports it complete, an operator removes that file.`), { code: "EEXIST" });
   return assertNoMember(ids);
 }
 
@@ -90,10 +96,11 @@ export interface Launched {
  * Starts argv under the profile in its own process group, with the record on disk before any task code runs.
  * Returns once the kernel reports the leader as a member of the attempt, or it has already exited.
  * Ids are single use. EEXIST means they belong to another launch: nothing was started, and the caller must not clean up.
- * recordDir must not be writable by the tree.
+ * recordDir must not be writable by the tree. claimDir is the host's one claim folder, the one its host lock names, shared
+ * by every launch, probe and task alike; without it the claim goes in recordDir and excludes only launches that share it.
  */
 export async function launchConfined(o: {
-  ids: AttemptIds; recordDir: string; launch?: Launch; profilePath: string;
+  ids: AttemptIds; recordDir: string; claimDir?: string; launch?: Launch; profilePath: string;
   argv: string[]; env: Record<string, string>; cwd: string;
 }): Promise<Launched> {
   const marker = attemptMarker(o.ids), launch = o.launch ?? "task", file = recordPath(o.recordDir, o.ids, launch);
@@ -101,7 +108,7 @@ export async function launchConfined(o: {
   const record: TreeRecord = { runId: o.ids.runId, attemptId: o.ids.attemptId, marker };
   // One launch per ids at a time, probe and task alike: the claim is taken before the presence check and kept while in doubt.
   assertNotLaunching(marker);
-  const claim = path.join(o.recordDir, `${marker}.launching`);
+  const claim = path.join(o.claimDir ?? o.recordDir, `${marker}.launching`);
   fs.closeSync(fs.openSync(claim, "wx", 0o600));
   launching.add(marker);
   let inDoubt = false;
