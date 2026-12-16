@@ -13,7 +13,7 @@ import {
 } from "./container";
 
 const { scanProc, seal, unseal, channel } = require("./init.js") as {
-  scanProc(procRoot: string, c: ReturnType<typeof credentialCheck>): unknown[];
+  scanProc(procRoot: string, c: ReturnType<typeof credentialCheck>, own?: (read: () => string) => string): unknown[];
   seal(key: Buffer, dir: string, seq: number, o: object): string;
   unseal(key: Buffer, dir: string, seq: number, line: string): Record<string, unknown> | null;
   channel(key: Buffer, mine: string, theirs: string, r: NodeJS.ReadableStream, w: NodeJS.WritableStream, limits: object,
@@ -77,20 +77,22 @@ it("runs disposable and locked down, with only the declared mounts at their own 
   expect(pairs(argv, "--pull")).toEqual(["never"]);
   expect(pairs(argv, "--network")).toEqual(["none"]);
   expect(pairs(argv, "--cap-drop")).toEqual(["ALL"]);
+  expect(pairs(argv, "--cap-add")).toEqual(["SETUID", "SETGID"]);
   expect(pairs(argv, "--security-opt")).toEqual(["no-new-privileges"]);
-  expect(pairs(argv, "--user")).toEqual([`${process.getuid!()}:${process.getgid!()}`]);
+  expect(pairs(argv, "--user")).toEqual(["0:0"]); // init only: the task runs as the run's user
   expect(pairs(argv, "--pids-limit")).toEqual(["256"]);
   expect(pairs(argv, "--memory")).toEqual(["2g"]);
   expect(pairs(argv, "--cpus")).toEqual(["1.5"]);
   expect(pairs(argv, "--workdir")).toEqual([o.cwd]);
   expect(pairs(argv, "--entrypoint")).toEqual([o.node]);
-  expect(argv.slice(-3)).toEqual([IMAGE, INIT, "/rec/io/config.json"]);
+  expect(argv.slice(-4)).toEqual([IMAGE, INIT, "/rec/io/config.json", `${process.getuid!()}:${process.getgid!()}`]);
+  expect(runArgv({ ...o, user: "501:20" }, "/rec/io").at(-1)).toBe("501:20");
   const b = (p: string, ro: boolean) => `type=bind,source=${p},target=${p}${ro ? ",readonly" : ""}`;
   expect(pairs(argv, "--mount").sort()).toEqual([b(INIT, true), b(PROBE_CHILD, true), b(o.read[0], true), b(o.write[0], false), b("/rec/io", false)].sort());
-  for (const f of ["-p", "--publish", "-P", "--publish-all", "--privileged", "-e", "--env", "--env-file", "-v", "--volume", "--cap-add", "--network=host", "--ipc", "--pid"])
+  for (const f of ["-p", "--publish", "-P", "--publish-all", "--privileged", "-e", "--env", "--env-file", "-v", "--volume", "--network=host", "--ipc", "--pid"])
     expect(argv).not.toContain(f);
   expect(argv.filter((a) => a.startsWith("-"))).toEqual([
-    "--rm", "--pull", "--name", "--label", "--label", "--label", "--network", "--read-only", "--cap-drop", "--security-opt", "--user",
+    "--rm", "--pull", "--name", "--label", "--label", "--label", "--network", "--read-only", "--cap-drop", "--cap-add", "--cap-add", "--security-opt", "--user",
     "--pids-limit", "--memory", "--cpus", "--interactive", ...Array(5).fill("--mount"), "--workdir", "--entrypoint",
   ]);
 });
@@ -193,6 +195,11 @@ it("scans a /proc tree: finds a planted secret in env and argv, passes a clean t
     { pid: 70, unreadable: true },
   ]);
   expect(out).not.toContain(SECRET);
+  // Its own entry, and only that, is read through own (as root in the container: init's /proc files are root's).
+  const own: string[] = [];
+  make(String(process.pid), { stat: `${process.pid} (node) S 0`, environ: "PATH=/usr/bin\0", cmdline: "node\0" });
+  expect(scanProc(proc, c, (r: () => string) => { own.push(r()); return own.at(-1)!; })).toContainEqual({ pid: process.pid, names: ["PATH"], credentialIn: [] });
+  expect(own).toEqual([`${process.pid} (node) S 0`, "PATH=/usr/bin\0", "node\0"]);
 });
 
 it("judges the scans: strict root, reviewed names below, the credential nowhere, nothing before the task", () => {
@@ -263,6 +270,25 @@ it("tears down on a failing task and on a failing docker run", async () => {
   expect(read(b.o.recordDir, `${containerName(b.o.ids)}.container.err`)).toContain("fake failure");
   expect(b.calls().map((c) => c[0])).toEqual(["ps", "run", "rm", "ps"]);
   expect(fs.readdirSync(b.o.claimDir)).toEqual([]);
+});
+
+it("init runs the task as the run's uid:gid, never its own, and the task's files are that uid's", async () => {
+  const { o } = setup();
+  const [uid, gid] = [process.getuid!(), process.getgid!()];
+  const made = path.join(o.write[0], "made");
+  const argv = node(`require("fs").writeFileSync(${JSON.stringify(made)}, "x"); process.stdout.write(process.cwd())`);
+  const r = await runContainer({ ...o, argv });
+  expect([r.exit, r.problems, fs.readFileSync(r.stdout, "utf8")]).toEqual([{ code: 0, signal: null }, [], o.cwd]);
+  for (const f of [made, r.stdout]) expect(fs.statSync(f).uid).toBe(uid);
+  // Not root here, so init cannot become another uid: it refuses before opening anything, and the task never runs.
+  fs.rmSync(made);
+  const u = await runContainer({ ...o, ids: { runId, attemptId: `uid${n}` }, user: `${uid + 1}:${gid}`, argv });
+  expect([u.exit, fs.existsSync(u.stdout), fs.existsSync(made)]).toEqual([null, false, false]);
+  expect(read(o.recordDir, `${containerName({ runId, attemptId: `uid${n}` })}.container.err`)).toContain('{"error":"EPERM"}');
+  // Its own uid with another gid: init gets as far as the task's spawn, which cannot take that gid.
+  const g = await runContainer({ ...o, ids: { runId, attemptId: `gid${n}` }, user: `${uid}:${gid + 1}`, argv });
+  expect([g.exit, fs.existsSync(g.stdout), fs.existsSync(made)]).toEqual([null, true, false]);
+  expect(read(o.recordDir, `${containerName({ runId, attemptId: `gid${n}` })}.container.err`)).toContain('{"error":"EPERM"}');
 });
 
 it("tears down on a timeout: the client is stopped and rm -f ends the container's processes", async () => {
@@ -373,7 +399,7 @@ it("init refuses input that is not the host's next frame and says so in a sealed
     argv: node("setTimeout(() => {}, 300)"), env: { PATH: "/usr/bin" }, cwd: dir, credential: credentialCheck(SECRET), scanMs: 1000,
     channel: { maxLine: 1 << 20, chunk: 1 << 16, maxConns: 16, maxBuffered: 1 << 22 }, out: { stdout: path.join(dir, "o"), stderr: path.join(dir, "e") },
   }));
-  const key = randomBytes(32), child = spawn(process.execPath, [INIT, config, proc], { stdio: ["pipe", "pipe", "inherit"] });
+  const key = randomBytes(32), child = spawn(process.execPath, [INIT, config, `${process.getuid!()}:${process.getgid!()}`, proc], { stdio: ["pipe", "pipe", "inherit"] });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stdin.write(`${key.toString("hex")}\n`);
@@ -452,7 +478,7 @@ it("init exits without starting the task when stdin does not open with a key lin
   const dir = path.join(root, `nokey${++n}`);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ argv: node(`require("fs").writeFileSync(${JSON.stringify(path.join(dir, "ran"))}, "")`), env: {}, cwd: dir, credential: credentialCheck(SECRET), scanMs: 1000, channel: {}, out: { stdout: path.join(dir, "o"), stderr: path.join(dir, "e") } }));
-  const child = spawn(process.execPath, [INIT, path.join(dir, "config.json"), dir], { stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [INIT, path.join(dir, "config.json"), `${process.getuid!()}:${process.getgid!()}`, dir], { stdio: ["pipe", "pipe", "pipe"] });
   let out = "", err = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (err += d));

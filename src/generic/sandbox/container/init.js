@@ -1,6 +1,7 @@
 // Plain JavaScript: the image's node runs it as the container's PID 1, without a loader.
 // argv[2]: config file {argv, env, cwd, credential: {salt, hash, length}, scanMs, forward?: {port}, channel: CHANNEL, out: {stdout, stderr}}.
-// argv[3]: the /proc root; "/proc" unless a test gives a fixture tree.
+// argv[3]: the task's `uid:gid`, never 0 (container.ts refuses it).
+// argv[4]: the /proc root; "/proc" unless a test gives a fixture tree.
 // stdin's first line is the channel key, read before the task exists; then stdin and stdout carry the channel: sealed frames,
 // the host's in, init's out. Init serves 127.0.0.1:port to the task and tunnels each connection over the channel; it scans
 // every process's environment before the task, while it runs and after it, then exits with the task's code. Its reports
@@ -70,12 +71,15 @@ function readKey() {
   return Buffer.from(hex, "hex");
 }
 
-/** Every process under procRoot with its env names and credential hits, or unreadable. Ended processes and zombies are skipped. */
-function scanProc(procRoot, credential) {
+/**
+ * Every process under procRoot with its env names and credential hits, or unreadable. Ended processes and zombies are skipped.
+ * own(read) reads this process's own entry: init's /proc files are root's, as it is not dumpable.
+ */
+function scanProc(procRoot, credential, own = (r) => r()) {
   const members = [];
   for (const d of fs.readdirSync(procRoot)) {
     if (!/^\d+$/.test(d)) continue;
-    const pid = Number(d), read = (f) => fs.readFileSync(path.join(procRoot, d, f), "utf8");
+    const pid = Number(d), read = (f) => (pid === process.pid ? own : (r) => r())(() => fs.readFileSync(path.join(procRoot, d, f), "utf8"));
     try {
       // The state follows the last ")": the command name may hold spaces and parentheses.
       const stat = read("stat");
@@ -93,12 +97,21 @@ function scanProc(procRoot, credential) {
 }
 
 async function main() {
-  const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), procRoot = process.argv[3] || "/proc";
+  // The container starts init as root with SETUID and SETGID only. Init keeps root as its real and saved uid (a task with its
+  // real uid could signal it, and SIGUSR1 opens node's inspector) and works as the task's uid and gid: no effective capability,
+  // the host's 0600 config and the task's /proc files readable, and not dumpable, so the task cannot open init's /proc files.
+  // It is root again only to spawn the task (setting all of the task's ids needs the capabilities) and to read its own entry.
+  // ponytail: node has no capset, so SETUID and SETGID stay in init's permitted set; a native helper could drop them.
+  const [uid, gid] = process.argv[3].split(":").map(Number), root = process.getuid() === 0;
+  const asRoot = (f) => { if (root) process.seteuid(0); try { return f(); } finally { process.seteuid(uid); } };
+  if (root) { process.setgroups([]); process.setegid(gid); }
+  process.seteuid(uid);
+  const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), procRoot = process.argv[4] || "/proc";
   let bad = false, n = 0;
   const ch = channel(readKey(), "i", "h", process.stdin, process.stdout, c.channel, { frame: () => {}, bad: () => {
     if (!bad) { bad = true; ch.send({ problem: "init: input that is not the host's" }); }
   } });
-  const scan = (phase, root) => ch.send({ scan: phase, self: process.pid, root, members: scanProc(procRoot, c.credential) });
+  const scan = (phase, root) => ch.send({ scan: phase, self: process.pid, root, members: scanProc(procRoot, c.credential, asRoot) });
   let server;
   if (c.forward) {
     // With --network none, the task's 127.0.0.1:port is tunnelled to the host, which connects each connection on to the proxy.
@@ -111,8 +124,10 @@ async function main() {
   }
   scan("before", null);
   const fds = [c.out.stdout, c.out.stderr].map((f) => fs.openSync(f, "a", 0o600));
-  // Exactly the task's env: nothing of the image's, docker's or this process's own.
-  const child = spawn(c.argv[0], c.argv.slice(1), { cwd: c.cwd, env: c.env, stdio: ["ignore", ...fds] });
+  // Exactly the task's env: nothing of the image's, docker's or this process's own. The cwd is entered here, as the task's uid:
+  // the child changes to a cwd option while still root, without the capability to read a 0700 dir.
+  process.chdir(c.cwd);
+  const child = asRoot(() => spawn(c.argv[0], c.argv.slice(1), { env: c.env, uid, gid, stdio: ["ignore", ...fds] }));
   for (const fd of fds) fs.closeSync(fd);
   const timer = setInterval(() => scan("during", child.pid), c.scanMs);
   const exit = await new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })).once("error", () => resolve({ code: 127, signal: null })));

@@ -28,7 +28,7 @@ if (args[0] === "run") {
   }
   // $$ is the pid the entrypoint keeps after exec.
   const sh = 'P=$1; shift; mkdir "$P/$$"; printf "%s (node) S 1" $$ > "$P/$$/stat"; printf "PATH=/usr/bin\\000" > "$P/$$/environ"; printf "node\\000" > "$P/$$/cmdline"; exec "$@" "$P"';
-  const c = spawn("/bin/sh", ["-c", sh, "sh", proc, opt("--entrypoint")[0], ...args.slice(-2)], { detached: true, stdio: [mode.inject ? "pipe" : "inherit", "inherit", "inherit"] });
+  const c = spawn("/bin/sh", ["-c", sh, "sh", proc, opt("--entrypoint")[0], ...args.slice(-3)], { detached: true, stdio: [mode.inject ? "pipe" : "inherit", "inherit", "inherit"] });
   let first = true;
   if (mode.inject) process.stdin.on("data", (d) => { c.stdin.write(first ? `${d}junk\n` : d); first = false; });
   state[name] = { pid: c.pid, labels: opt("--label") };

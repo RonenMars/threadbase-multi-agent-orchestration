@@ -29,7 +29,7 @@ export interface ContainerRun {
   read: string[]; write: string[];
   /** `name@sha256:<digest>`, never pulled here (`--pull never`). `node` is the image's node binary, which runs INIT. */
   image: string; node: string;
-  /** `uid:gid`, never 0; this process's own by default. */
+  /** The task's `uid:gid`, never 0; this process's own by default. INIT alone starts as root, to spawn the task as this user. */
   user?: string;
   limits: { pids: number; memory: string; cpus: string };
   envAllow: string[]; engineSet: string[]; credential: CredentialCheck;
@@ -95,17 +95,22 @@ export function policyProblems(o: ContainerRun): string[] {
   return p;
 }
 
-/** `docker run` for the attempt. `io` is the attempt's own folder: INIT's config and the task's output files. */
+/**
+ * `docker run` for the attempt. `io` is the attempt's own folder: INIT's config and the task's output files. INIT starts as
+ * root with only SETUID and SETGID, enough to spawn the task as the run's user and nothing else; the task gets no capability,
+ * and with a uid of its own it cannot open INIT's /proc files (its memory, fds and environment hold the channel key).
+ */
 export function runArgv(o: ContainerRun, io: string): string[] {
   const mount = (p: string, ro: boolean) => ["--mount", `type=bind,source=${p},target=${p}${ro ? ",readonly" : ""}`];
   return [
     "run", "--rm", "--pull", "never", "--name", containerName(o.ids),
     ...Object.entries(containerLabels(o.ids)).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-    "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", userOf(o),
+    "--network", "none", "--read-only", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID",
+    "--security-opt", "no-new-privileges", "--user", "0:0",
     "--pids-limit", String(o.limits.pids), "--memory", o.limits.memory, "--cpus", o.limits.cpus, "--interactive",
     ...[INIT, PROBE_CHILD, ...o.read].flatMap((p) => mount(p, true)),
     ...[...o.write, io].flatMap((p) => mount(p, false)),
-    "--workdir", o.cwd, "--entrypoint", o.node, o.image, INIT, path.join(io, "config.json"),
+    "--workdir", o.cwd, "--entrypoint", o.node, o.image, INIT, path.join(io, "config.json"), userOf(o),
   ];
 }
 
