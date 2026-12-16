@@ -204,9 +204,8 @@ describe("what a request may ask of the provider (no vendor-side egress)", () =>
     ...["web_search_20250305", "web_fetch_20250910", "code_execution_20250825", "bash_20250124", "text_editor_20250728", "memory_20250818", "tool_search_tool_regex_20251119", "mcp_toolset"].map(
       (type): [string, string] => [`server or vendor tool ${type}`, JSON.stringify({ model: "m", tools: [{ type, name: "x" }] })]),
     ["a client tool that code execution may call", JSON.stringify({ tools: [{ name: "x", input_schema: { type: "object" }, allowed_callers: ["code_execution_20250825"] }] })],
-    ["a deferred tool (tool search)", JSON.stringify({ tools: [{ name: "x", input_schema: { type: "object" }, defer_loading: true }] })],
     ["tools that are not a list", JSON.stringify({ tools: { type: "web_search_20250305" } })],
-    ...["mcp_servers", "container", "betas", "context_management", "compaction", "fallbacks", "thread", "workspace_id", "user_profile_id", "service_tier", "speed", "inference_geo", "diagnostics", "output_format", "__proto__", "extra"].map(
+    ...["mcp_servers", "container", "betas", "compaction", "fallbacks", "thread", "workspace_id", "user_profile_id", "service_tier", "speed", "inference_geo", "diagnostics", "output_format", "__proto__", "extra"].map(
       (k): [string, string] => [`top-level ${k}`, `{"model":"m","${k}":[{"type":"url","url":"https://example.invalid","name":"x"}]}`]),
     ["an image by URL", msg([img({ type: "url", url: "https://example.invalid/a.png" })])],
     ["an image by file id", msg([img({ type: "file", file_id: "file_x" })])],
@@ -304,11 +303,90 @@ describe("what a request may ask of the provider (no vendor-side egress)", () =>
   });
 });
 
+describe("the values one real SDK session needed (E0 recording 2026-12-16), and refusals that name what they refused", () => {
+  const SDK_BETAS = ["claude-code-20250219", "context-management-2025-06-27", "effort-2025-11-24", "interleaved-thinking-2025-05-14", "mid-conversation-tool-changes-2026-07-01", "per-turn-control-2026-07-01", "thinking-display-updates-2026-08-18", "thinking-token-count-2026-05-13"];
+  const message = (r: Got) => JSON.parse(r.body).error.message as string;
+  it.each(SDK_BETAS)("forwards anthropic-beta %s", async (beta) => {
+    const { proxy, seen } = await setUp(ok);
+    expect((await call(proxy.port, proxy.issue(), { route: "/v1/messages?beta=true", headers: { "anthropic-beta": beta } }).done).status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].headers["anthropic-beta"]).toBe(beta);
+  });
+  it("forwards all eight betas in one header, as the SDK sends them, and still only the allowed headers", async () => {
+    const { proxy, seen } = await setUp(ok), all = SDK_BETAS.join(",");
+    const r = await call(proxy.port, proxy.issue(), { route: "/v1/messages?beta=true", headers: { "anthropic-beta": all, "anthropic-version": "2023-06-01", accept: "application/json", "x-stainless-os": "MacOS", "x-stainless-lang": "js", "user-agent": "ua", "x-app": "cli" } }).done;
+    expect(r.status).toBe(200);
+    expect(seen[0].headers["anthropic-beta"]).toBe(all);
+    expect(Object.keys(seen[0].headers).filter((k) => !["host", "connection"].includes(k)).sort()).toEqual(["accept", "anthropic-beta", "anthropic-version", "content-length", "content-type", "x-api-key"]);
+  });
+  it("forwards the top-level key context_management", async () => {
+    const { proxy, seen } = await setUp(ok), body = JSON.stringify({ model: "m", max_tokens: 9, context_management: { edits: [{ type: "clear_thinking_20251015" }] }, messages: [{ role: "user", content: "hi" }] });
+    expect((await call(proxy.port, proxy.issue(), { body }).done).status).toBe(200);
+    expect(seen.map((s) => s.body)).toEqual([body]);
+  });
+  it("forwards the tool key defer_loading on a client tool", async () => {
+    const { proxy, seen } = await setUp(ok), body = JSON.stringify({ model: "m", tools: [{ name: "Read", input_schema: { type: "object" }, defer_loading: true }], messages: [] });
+    expect((await call(proxy.port, proxy.issue(), { body }).done).status).toBe(200);
+    expect(seen.map((s) => s.body)).toEqual([body]);
+  });
+  it("still refuses an unknown anthropic-beta with 400, and names it", async () => {
+    const { proxy, seen } = await setUp(ok);
+    const r = await call(proxy.port, proxy.issue(), { headers: { "anthropic-beta": `${SDK_BETAS[0]},x-new-beta` } }).done;
+    expect(r.status).toBe(400);
+    expect(message(r)).toContain('refused anthropic-beta "x-new-beta"');
+    expect(message(r)).not.toContain(SDK_BETAS[0]);
+    expect(seen).toHaveLength(0);
+  });
+  it("still refuses an unknown top-level key and tool key with 400, and names each", async () => {
+    const { proxy, seen } = await setUp(ok);
+    const r = await call(proxy.port, proxy.issue(), { body: JSON.stringify({ model: "m", foo: 1, tools: [{ name: "t", input_schema: {}, defer_loading: true, bar: true }], messages: [] }) }).done;
+    expect(r.status).toBe(400);
+    expect(message(r)).toContain('refused top "foo"');
+    expect(message(r)).toContain('refused tool "bar"');
+    expect(message(r)).not.toContain("defer_loading");
+    expect(seen).toHaveLength(0);
+  });
+  it("names a refusal without the token, the credential, a client key or any body text", async () => {
+    const { proxy, seen } = await setUp(ok), t = proxy.issue();
+    const body = JSON.stringify({
+      model: "PLANTED-model", foo: "PLANTED-value", metadata: { user_id: "PLANTED-user" }, system: "PLANTED-system",
+      tools: [{ name: "PLANTED-tool-name", description: "PLANTED-description", input_schema: { type: "object" } }],
+      messages: [{ role: "user", content: [{ type: { note: "PLANTED-type" }, text: "PLANTED-text" }, { type: "image", source: { type: "url", url: "https://PLANTED.invalid/a.png" } }] }],
+    });
+    const r = await call(proxy.port, t, { body, headers: { "x-api-key": "PLANTED-client-key", authorization: "Bearer PLANTED-bearer" } }).done;
+    expect(r.status).toBe(400);
+    expect(message(r)).toContain('refused top "foo"');
+    expect(message(r)).toContain('refused block.type "<object>"');
+    expect(message(r)).toContain('refused source.type "url"');
+    expect(message(r)).toContain('refused source "url"');
+    for (const secret of [t, CREDENTIAL, "PLANTED"]) expect(r.body).not.toContain(secret);
+    expect(seen).toHaveLength(0);
+  });
+  it("keeps the message bounded when many keys and betas are refused", async () => {
+    const { proxy, seen } = await setUp(ok), t = proxy.issue();
+    const keys = Array.from({ length: 50 }, (_, i) => `k${String(i).padStart(2, "0")}_${"x".repeat(200)}`);
+    const r = await call(proxy.port, t, { body: JSON.stringify(Object.fromEntries(keys.map((k) => [k, 1]))) }).done;
+    expect(r.status).toBe(400);
+    const m = message(r);
+    expect(m.match(/refused top /g)).toHaveLength(10);
+    expect(m).toContain("and 40 more");
+    expect(m).toContain(`refused top "${keys[0].slice(0, 64)}`);
+    expect(m).not.toContain(keys[0].slice(0, 65));
+    expect(m.length).toBeLessThan(1500);
+    const b = await call(proxy.port, t, { headers: { "anthropic-beta": keys.join(",") } }).done;
+    expect(b.status).toBe(400);
+    expect(message(b).match(/refused anthropic-beta /g)).toHaveLength(10);
+    expect(message(b)).toContain("and 40 more");
+    expect(message(b).length).toBeLessThan(1500);
+    expect(seen).toHaveLength(0);
+  });
+});
+
 describe("record mode", () => {
   const scratch = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "proxy-rec-")); closers.push(() => fs.rmSync(d, { recursive: true })); return d; };
   const records = (f: string) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  const refusedByRules = JSON.stringify({ model: "m", max_tokens: 9, temperature: 0, context_management: { edits: [] }, messages: [{ role: "user", content: "hi" }] });
-  const beta = { "anthropic-beta": "context-management-2025-06-27, interleaved-thinking-2025-05-14" };
+  const refusedByRules = JSON.stringify({ model: "m", max_tokens: 9, temperature: 0, compaction: { edits: [] }, messages: [{ role: "user", content: "hi" }] });
+  const beta = { "anthropic-beta": "not-allowed-a-2099-01-01, not-allowed-b-2099-01-01" };
 
   it("is off by default: a request the rules refuse is refused and nothing is recorded", async () => {
     const { proxy, seen } = await setUp(ok);
@@ -347,9 +425,9 @@ describe("record mode", () => {
     const [rec] = records(f);
     expect(rec).toMatchObject({ method: "POST", path: "/v1/messages?beta=true", proxy: "forwarded" });
     expect(rec.headers).toEqual(expect.arrayContaining(["anthropic-beta", "anthropic-version", "content-length"]));
-    expect(rec.seen["anthropic-beta"]).toEqual(["context-management-2025-06-27", "interleaved-thinking-2025-05-14"]);
-    expect(rec.seen.top).toEqual(["context_management", "max_tokens", "messages", "model", "temperature"]);
-    expect(rec.refused).toEqual([["anthropic-beta", "context-management-2025-06-27"], ["anthropic-beta", "interleaved-thinking-2025-05-14"], ["top", "context_management"], ["top", "temperature"]]);
+    expect(rec.seen["anthropic-beta"]).toEqual(["not-allowed-a-2099-01-01", "not-allowed-b-2099-01-01"]);
+    expect(rec.seen.top).toEqual(["compaction", "max_tokens", "messages", "model", "temperature"]);
+    expect(rec.refused).toEqual([["anthropic-beta", "not-allowed-a-2099-01-01"], ["anthropic-beta", "not-allowed-b-2099-01-01"], ["top", "compaction"], ["top", "temperature"]]);
   });
   it("records a request the rules allow as not refused", async () => {
     const f = path.join(scratch(), "r.jsonl");
@@ -412,8 +490,8 @@ describe("allowlist diff from a recording", () => {
     const t = proxy.issue();
     const send = (body: object | string, h: Record<string, string> = {}, route?: string) => call(proxy.port, t, { route, body: typeof body === "string" ? body : JSON.stringify(body), headers: h }).done;
     await send({ model: "m", messages: [{ role: "user", content: "hi" }] }); // 1: nothing to add
-    await send({ model: "m", temperature: 0, context_management: {}, messages: [] }, { "anthropic-beta": "b-one,b-two" }, "/v1/messages?beta=true"); // 2
-    await send({ model: "m", tools: [{ type: "web_search_20250305", name: "w" }, { name: "x", input_schema: {}, defer_loading: true }], messages: [{ role: "user", content: [{ type: "server_tool_use" }, { type: "image", source: { type: "url", url: "u" } }] }] }, { "anthropic-beta": "b-one" }); // 3
+    await send({ model: "m", temperature: 0, compaction: {}, messages: [] }, { "anthropic-beta": "b-one,b-two" }, "/v1/messages?beta=true"); // 2
+    await send({ model: "m", tools: [{ type: "web_search_20250305", name: "w" }, { name: "x", input_schema: {}, allowed_callers: [] }], messages: [{ role: "user", content: [{ type: "server_tool_use" }, { type: "image", source: { type: "url", url: "u" } }] }] }, { "anthropic-beta": "b-one" }); // 3
     await send({ temperature: 1, a_late: 1 }, {}, "/v1/messages/count_tokens"); // 4: first seen last, listed first
     await send("x"); // 5
     await call(proxy.port, t, { method: "GET", body: "", route: "/v1/models" }).done; // 6
@@ -423,9 +501,9 @@ describe("allowlist diff from a recording", () => {
       '  + "b-two"  needed by #2 POST /v1/messages?beta=true',
       "body keys or values to allow:",
       '  + TOP (top-level key) "a_late"  needed by #4 POST /v1/messages/count_tokens',
-      '  + TOP (top-level key) "context_management"  needed by #2 POST /v1/messages?beta=true',
+      '  + TOP (top-level key) "compaction"  needed by #2 POST /v1/messages?beta=true',
       '  + TOP (top-level key) "temperature"  needed by #2 POST /v1/messages?beta=true, #4 POST /v1/messages/count_tokens',
-      '  + TOOL (tool key) "defer_loading"  needed by #3 POST /v1/messages',
+      '  + TOOL (tool key) "allowed_callers"  needed by #3 POST /v1/messages',
       '  + tool type (only "custom" today) "web_search_20250305"  needed by #3 POST /v1/messages',
       '  + BLOCKS (content block type) "server_tool_use"  needed by #3 POST /v1/messages',
       '  + SOURCES (image or document source type) "url"  needed by #3 POST /v1/messages',

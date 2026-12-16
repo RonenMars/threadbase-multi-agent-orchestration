@@ -12,11 +12,12 @@ const ROUTES = /^\/v1\/messages(\/count_tokens)?(\?|$)/;
 // (server tools, MCP servers, containers, files or URLs) and nothing that is not known. Unknown means refused.
 /** Request headers forwarded as sent; the proxy sets the credential, host, content type and length itself. */
 const FORWARD = ["accept", "anthropic-version", "anthropic-beta"];
-/** anthropic-beta values allowed. Empty: no value is shown to be needed, and betas switch on vendor-side features. */
-const BETAS = new Set<string>();
-const TOP = new Set(["model", "messages", "max_tokens", "system", "metadata", "stop_sequences", "stream", "thinking", "tools", "tool_choice", "cache_control", "output_config"]);
-/** A client tool: run by the caller, never by the provider. No `allowed_callers` (code execution) or `defer_loading` (tool search). */
-const TOOL = new Set(["type", "name", "description", "input_schema", "cache_control", "strict", "eager_input_streaming", "input_examples"]);
+/** anthropic-beta values allowed: only those the E0 recording of 2026-12-16 (stages/S04/e0/rec) shows the SDK needs, since betas switch on vendor-side features. */
+const BETAS = new Set(["claude-code-20250219", "context-management-2025-06-27", "effort-2025-11-24", "interleaved-thinking-2025-05-14", "mid-conversation-tool-changes-2026-07-01", "per-turn-control-2026-07-01", "thinking-display-updates-2026-08-18", "thinking-token-count-2026-05-13"]);
+/** `context_management` comes from the E0 recording of 2026-12-16 (stages/S04/e0/rec). */
+const TOP = new Set(["model", "messages", "max_tokens", "system", "metadata", "stop_sequences", "stream", "thinking", "tools", "tool_choice", "cache_control", "output_config", "context_management"]);
+/** A client tool: run by the caller, never by the provider. No `allowed_callers` (code execution); `defer_loading` comes from the E0 recording of 2026-12-16 (stages/S04/e0/rec). */
+const TOOL = new Set(["type", "name", "description", "input_schema", "cache_control", "strict", "eager_input_streaming", "input_examples", "defer_loading"]);
 const BLOCKS = new Set(["text", "image", "document", "thinking", "redacted_thinking", "tool_use", "tool_result"]);
 /** Inline sources only: no `url` and no `file` (file_id). */
 const SOURCES = new Set(["base64", "text", "content"]);
@@ -59,6 +60,8 @@ function shapeOf(b: unknown): Record<string, Set<string>> {
 }
 /** Each [rule, value] the rules refuse; a request may go only when there is none. */
 const breaches = (seen: Record<string, Set<string>>) => Object.entries(seen).flatMap(([rule, vals]) => [...vals].sort().filter((v) => !ALLOWED[rule].has(v)).map((v) => [rule, v]));
+/** Names what was refused, so a gap is obvious: rule and name or type only (as breaches gives them), at most 10, each cut to 64 chars. */
+const named = (refused: string[][]) => refused.slice(0, 10).map(([rule, v]) => `refused ${rule} ${JSON.stringify(v.slice(0, 64))}${v.length > 64 ? "..." : ""}`).join(", ") + (refused.length > 10 ? ` and ${refused.length - 10} more` : "");
 
 /** The last two are per token, the others per request. */
 export interface ProxyLimits { maxBodyBytes: number; /** One request from start to end. */ totalMs: number; /** No byte to or from the upstream. */ idleMs: number; maxConcurrent: number; maxRequests: number }
@@ -96,7 +99,8 @@ export async function startCredentialProxy(upstream: string, credential: string,
     if (token.open.size >= lim.maxConcurrent || token.used >= lim.maxRequests) return stop(429);
     if (Number(req.headers["content-length"]) > lim.maxBodyBytes) return stop(413);
     const beta = req.headers["anthropic-beta"], betas = new Set(beta === undefined ? [] : String(beta).split(",").map((v) => v.trim()));
-    if (record === undefined && breaches({ "anthropic-beta": betas }).length) return refuse(400, "anthropic-beta is not allowed by the credential proxy");
+    const badBetas = breaches({ "anthropic-beta": betas });
+    if (record === undefined && badBetas.length) return refuse(400, `anthropic-beta is not allowed by the credential proxy: ${named(badBetas)}`);
     token.used++;
     token.open.add(res);
     let up: http.ClientRequest | undefined;
@@ -123,7 +127,7 @@ export async function startCredentialProxy(upstream: string, credential: string,
       const seen = { ...(body === raw ? { shape: new Set(["a body that is not JSON"]) } : shapeOf(parsed)), "anthropic-beta": betas };
       const refused = breaches(seen);
       if (record !== undefined) note({ ...asked, seen: Object.fromEntries(Object.entries(seen).filter(([, v]) => v.size).map(([k, v]) => [k, [...v].sort()])), refused, proxy: "forwarded" });
-      else if (refused.length) return fail(400, "the request asks for something the credential proxy does not allow (only known Messages API fields, client tools and inline content)");
+      else if (refused.length) return fail(400, `the request asks for something the credential proxy does not allow (only known Messages API fields, client tools and inline content): ${named(refused)}`);
       const headers: http.OutgoingHttpHeaders = { host: target.host, "x-api-key": credential, "content-type": "application/json" }; // end(body) sets content-length
       for (const h of FORWARD) if (req.headers[h] !== undefined) headers[h] = req.headers[h];
       up = (target.protocol === "https:" ? https : http).request(
