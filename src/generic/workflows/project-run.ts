@@ -3,6 +3,8 @@ import {
   ApplicationFailure, CancellationScope, WorkflowIdReusePolicy,
   condition, defineQuery, defineSignal, isCancellation, proxyActivities, setHandler, startChild, workflowInfo,
 } from "@temporalio/workflow";
+import { checkStatus } from "../verify/verdict";
+import { overallOf, planRework, reworkClosure } from "../verify/rework";
 import { taskRunChildOptions, taskRunWorkflow, type ArtifactRef as Ref, type Leftover, type TaskRunInput, type TaskRunResult } from "./task-run";
 
 export const PROJECT_RUNS_QUEUE = "project-runs";
@@ -12,7 +14,11 @@ export const projectRunStartOptions = (runId: string) => ({
 });
 
 type State = "pending" | "ready" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
-interface Inst { id: string; taskId: string; itemKey?: string; itemRef?: Ref; state: State; failureClass?: string; outputs?: Record<string, Ref> }
+interface Inst {
+  id: string; taskId: string; itemKey?: string; itemRef?: Ref; state: State; failureClass?: string; outputs?: Record<string, Ref>;
+  /** §8 rework: this instance's current round, the `_rework` instructions it gets, and a re-run owed once it stops running. */
+  round?: number; rework?: Ref; again?: boolean;
+}
 interface Admitted { definition: any; runConfig: unknown; limits: Record<string, number>; paramRefs: Record<string, Ref>; workspaceShas: Record<string, string> }
 
 const MAX_PAYLOAD = 4096; // §7: no signal, query, child input or result over 4 KB
@@ -29,11 +35,6 @@ const act = proxyActivities<{
   loadRun(input: unknown): Promise<Admitted>;
   expandForEach(o: { runId: string; itemsRef: Ref; maxItems: number; keyField?: string }): Promise<{ itemKey: string; itemRef: Ref }[]>;
 }>({ startToCloseTimeout: "1 minute", retry: { maximumAttempts: 3 } });
-
-/** E5 plugs in here: given a verdict, return the task ids to re-run. P0 stub: never reworks. */
-export function planRework(_verdict: unknown, _def: unknown): string[] {
-  return [];
-}
 
 const classOf = (e: unknown): string => {
   for (let c: any = e; c; c = c.cause) if (c instanceof ApplicationFailure && c.type) return c.type;
@@ -144,6 +145,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
       }
     }
     if (t.forEach && inst.itemRef) inputs[t.forEach.as] = inst.itemRef;
+    if (inst.rework) inputs._rework = inst.rework; // §8: delimited data, never instructions in the prompt
     return inputs;
   };
 
@@ -171,15 +173,45 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
     }
     settle(reservation, out.spentMicroUsd); // §13: all attempts' spend, not the accepted attempt's cost
     leftovers.push(...out.leftovers);
+    if (inst.again) return reset(inst); // a rework re-runs it: this round's result is stale
     const result = out.result;
     if (result.status !== "succeeded") return setFailed(inst, result.failure?.class ?? "internal");
-    // Bind only the accepted attempt's outputs (§5); planRework (E5) decides re-runs once verdicts exist.
+    // Bind only the accepted attempt's outputs (§5).
     const outputs: Record<string, Ref> = result.outputs ?? {};
     const bytes = Object.values(outputs).reduce((n, r) => n + r.bytes, 0);
     if (boundBytes + bytes > limits.maxArtifactBytes) return setFailed(inst, "limit_exceeded");
     boundBytes += bytes;
     inst.outputs = outputs;
     inst.state = "succeeded";
+    if (spec.get(inst.taskId).kind === "verify") verdict(inst, result);
+  };
+
+  const reset = (x: Inst) => {
+    x.state = "pending"; x.round = (x.round ?? 0) + 1; x.again = false;
+    delete x.outputs; delete x.failureClass;
+  };
+  const reworks = new Map<string, number>(); // verify instance → reworks it triggered
+  let rounds = 0; // rework rounds in the run (maxReworkRoundsTotal)
+  /** §8: the gate. `overall` comes from this verify attempt's own execution records, never from agent output. */
+  const verdict = (inst: Inst, result: TaskRunResult["result"]) => {
+    const t = spec.get(inst.taskId);
+    const exec = (id: string) => ((result.executions ?? []) as any[]).find((x) => x.checkId === id);
+    const overall = overallOf(t.checks.map((k: any) => ({ mandatory: k.mandatory, status: checkStatus(k.command.expectExit, exec(k.id)).status })));
+    emit("verdict_recorded", { overall, verdict: inst.outputs?.verdict }, { taskInstanceId: inst.id, reworkRound: inst.round ?? 0, attempt: result.attempt });
+    const done = reworks.get(inst.id) ?? 0;
+    const plan = planRework({ overall, onFail: t.onFail, reworksDone: done, roundsDone: rounds, maxReworkRoundsTotal: limits.maxReworkRoundsTotal });
+    if (plan.action === "pass") return;
+    if (plan.action === "fail") return stop(plan.failureClass, `${inst.id}: verdict ${overall}`);
+    reworks.set(inst.id, done + 1);
+    rounds++;
+    // An item-wise verify reworks only its own item's instances; otherwise every instance of the listed tasks.
+    const seeds = plan.tasks.flatMap((id) => (insts.get(id) ?? []).filter((x) => !(inst.itemKey !== undefined && itemWise(t, spec.get(id))) || x.itemKey === inst.itemKey));
+    const graph = new Map(all().map((x) => [x.id, (depInsts(spec.get(x.taskId), x.itemKey) ?? []).map((y) => y.id)]));
+    const rerun = reworkClosure(seeds.map((x) => x.id), graph).add(inst.id);
+    const instructions = inst.outputs?.["rework-instructions"];
+    emit("rework_started", { rework: plan.tasks, instances: rerun.size }, { taskInstanceId: inst.id, reworkRound: inst.round ?? 0, attempt: result.attempt });
+    for (const x of all()) if (rerun.has(x.id)) { delete x.rework; x.state === "running" ? (x.again = true) : reset(x); }
+    for (const x of seeds) x.rework = instructions;
   };
 
   const expand = async (t: any, producer: Inst) => {
@@ -221,7 +253,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
         if (ds.some((d) => BAD.includes(d.state))) { inst.state = "skipped"; inst.failureClass = "dependency_failed"; continue; }
         if (!ds.every((d) => d.state === "succeeded")) continue;
         inst.state = "ready";
-        emit("task_ready", {}, { taskInstanceId: inst.id, reworkRound: 0, attempt: 1 });
+        emit("task_ready", {}, { taskInstanceId: inst.id, reworkRound: inst.round ?? 0, attempt: 1 });
       }
     }
     for (const t of def.tasks) {
@@ -237,7 +269,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
         }
         const childInput: TaskRunInput = {
           contractVersion: "1.0", runId, definitionRef: input.definition, runConfigRef: input.runConfig, taskId: t.id, taskInstanceId: inst.id,
-          ...(inst.itemKey !== undefined ? { itemKey: inst.itemKey } : {}), reworkRound: 0, reservationMicroUsd: reservation, inputs: bind(t, inst),
+          ...(inst.itemKey !== undefined ? { itemKey: inst.itemKey } : {}), reworkRound: inst.round ?? 0, reservationMicroUsd: reservation, inputs: bind(t, inst),
           workspaceShas: admitted.workspaceShas,
         };
         // ponytail: over 4 KB fails closed; a tb.payload/v1 indirection for large fan-ins is not built.

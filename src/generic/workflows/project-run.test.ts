@@ -19,7 +19,7 @@ const LANDING = JSON.parse(readFileSync(join(FIXTURES, "landing-page.v1.json"), 
 const TEST_SERVER = join(tmpdir(), "temporal-test-server-sdk-typescript-1.27.0");
 
 // ---- stub child activity: commits real artifacts, records inputs and observed parallelism per run ----
-type Behave = { fail?: string; bytes?: number; cost?: number | null; content?: string; spent?: number; leftovers?: object[] };
+type Behave = { unrun?: boolean; exit?: number; fail?: string; bytes?: number; cost?: number | null; content?: string; spent?: number; leftovers?: object[] };
 const runs: Record<string, { startInput?: any; def: any; behave: Record<string, Behave>; inputs: any[]; inFlight: number; maxInFlight: number }> = {};
 let DIR = "";
 let RUN_CONFIG: any; // its factory repo is a fixture repo whose branch main is at MAIN
@@ -45,7 +45,9 @@ async function stubTask(input: any): Promise<any> {
       idempotencyKey: `${input.taskInstanceId}/${name}`, outputName: name, type: o.type, mediaType: "application/json", maxBytes: 1 << 20, secrets: [],
     }).ref;
   }
-  return out({ status: "succeeded", outputs, usage });
+  // A verify child's engine-run checks: one passing execution each, so the §8 gate passes (E5).
+  const executions = (spec.checks ?? []).map((k: any) => ({ checkId: k.id, exitCode: b.exit ?? 0 }));
+  return out({ status: "succeeded", outputs, ...(b.unrun ? {} : { executions }), usage });
 }
 
 // ---- definitions ----
@@ -212,6 +214,27 @@ describe("projectRunWorkflow", () => {
     expect(st.tasks.c).toMatchObject({ state: "skipped", failureClass: "dependency_failed" });
     expect(st.tasks.d).toMatchObject({ state: "succeeded" });
     expect(startedIds("fail").sort()).toEqual(["a", "d"]);
+  });
+
+  it("fails verification_failed, without rework, when a verify child has no record of its checks (§8 fail-closed)", async () => {
+    const checkCopy = LANDING.tasks.find((t: any) => t.id === "check-copy");
+    const v = { ...checkCopy, id: "v", dependsOn: ["a"], inputs: { x: { from: "a.out" } }, targets: ["a"], onFail: { rework: ["a"], maxRework: 2 } };
+    const h = await start("unrun", def([task("a", []), v, { ...task("z", []), dependsOn: ["v"] }]), { behave: { v: { unrun: true } } });
+    expect(await failureOf(h)).toMatchObject({ type: "verification_failed" });
+    const events = (await progress(h, 0)).events;
+    expect(events.filter((e: any) => e.type === "verdict_recorded").map((e: any) => e.payload.overall)).toEqual(["not_executed"]);
+    expect(events.some((e: any) => e.type === "rework_started")).toBe(false);
+    expect(startedIds("unrun")).toEqual(["a", "v"]);
+    expect((await status(h)).tasks.z).toMatchObject({ state: "cancelled" });
+  });
+
+  it("fails rework_exhausted at maxReworkRoundsTotal before a verify task's own maxRework", async () => {
+    const checkCopy = LANDING.tasks.find((t: any) => t.id === "check-copy");
+    const v = { ...checkCopy, id: "v", dependsOn: ["a"], inputs: { x: { from: "a.out" } }, targets: ["a"], onFail: { rework: ["a"], maxRework: 2 } };
+    const h = await start("rounds", def([task("a", []), v]), { limits: { maxReworkRoundsTotal: 1 }, behave: { v: { exit: 1 } } });
+    expect(await failureOf(h)).toMatchObject({ type: "rework_exhausted" });
+    expect(startedIds("rounds")).toEqual(["a", "v", "a", "v"]);
+    expect(runs.rounds.inputs.map((i) => i.reworkRound)).toEqual([0, 0, 1, 1]);
   });
 
   it("treats inputs.from and forEach.items as dependencies even without dependsOn", async () => {

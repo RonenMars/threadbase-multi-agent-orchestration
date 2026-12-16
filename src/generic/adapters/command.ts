@@ -28,6 +28,8 @@ export interface CommandRun {
   timeoutMs: number;
   /** Probe (a)-(d) (permissions/probe.ts runProbe) under exactly this profile, env and cwd, before the launch. */
   probe(p: { ids: AttemptIds; profilePath: string; env: Record<string, string>; envAllow: string[]; cwd: string }): Promise<Probe>;
+  /** Set when this command is a verify check (§8): its execution record carries the check id. */
+  checkId?: string;
 }
 
 const escapes = (p: string) => path.isAbsolute(p) || p.split(/[\\/]/).includes("..");
@@ -79,7 +81,7 @@ export async function runCommand(c: AttemptContext, o: CommandRun): Promise<{ re
     const log = (file: string, stream: string) =>
       c.store.commitBytes(head(file, c.maxOutputBytes), commitMeta(c, `_log/${executionId}/${stream}`, { type: "tb.execution-log/v1", mediaType: "text/plain" })).ref;
     executions.push({
-      executionId, adapter: "tool.command", argvHash: `sha256:${createHash("sha256").update(JSON.stringify(argv)).digest("hex")}`,
+      executionId, ...(o.checkId ? { checkId: o.checkId } : {}), adapter: "tool.command", argvHash: `sha256:${createHash("sha256").update(JSON.stringify(argv)).digest("hex")}`,
       exitCode: exit.code, startedAt, endedAt: new Date().toISOString(), evidence: [log(launched.stdout, "stdout"), log(launched.stderr, "stderr")],
     });
     if (timedOut) throw new AdapterFailure("timeout", `the command ran past ${o.timeoutMs} ms`);

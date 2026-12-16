@@ -4,10 +4,11 @@
 import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activity";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { AdapterFailure, result, type AttemptContext, type OutputSpec, type TaskResult } from "../adapters/attempt";
+import { AdapterFailure, commitMeta, result, type AttemptContext, type Execution, type OutputSpec, type Part, type TaskResult } from "../adapters/attempt";
 import { runCommand, type CommandRun } from "../adapters/command";
 import { runMock } from "../adapters/mock";
-import { ArtifactStore } from "../artifacts/store";
+import { ArtifactError, ArtifactStore } from "../artifacts/store";
+import { buildVerdict, reworkText, type CheckRun } from "../verify/verdict";
 import { prepareWorkspaces } from "../workspaces/workspaces";
 import type { ArtifactRef } from "../artifacts/store";
 import type { Leftover, TaskAttemptInput, TaskAttemptOutput, TaskSpecLimits } from "../workflows/task-run";
@@ -84,6 +85,8 @@ type Def = {
   limits: { maxArtifactBytes: number };
   tasks: {
     id: string; kind: string; role?: string; adapter?: string; args?: CommandRun["args"]; outputs?: Record<string, { type: string; required: boolean }>;
+    inputs?: Record<string, { from?: string }>; forEach?: { items: string }; targets?: string[];
+    checks?: { id: string; description: string; mandatory: boolean; command: CommandRun["args"] }[];
     workspaces?: { id: string; mode: "ro" | "rw" }[]; permissionProfile?: string; maxOutputBytes?: number;
     retry: TaskSpecLimits["retry"]; timeoutSec: number;
   }[];
@@ -106,7 +109,8 @@ async function attempt(d: TaskExecutionDeps, i: TaskAttemptInput, leftovers: Lef
   };
   const role = task.role === undefined ? undefined : def.roles[task.role];
   if (task.kind === "agent" && role?.runtime === "mock" && d.mockFixtures) return runMock(c, { fixtures: d.mockFixtures, effort: role.effort });
-  if (task.kind !== "tool" || task.adapter !== "tool.command" || !task.args)
+  const verify = task.kind === "verify";
+  if (!verify && (task.kind !== "tool" || task.adapter !== "tool.command" || !task.args))
     return result(c, { outputs: {}, error: new AdapterFailure("config_unavailable", `this worker runs the mock runtime and tool.command only; task ${task.id} needs another`), parts: [], usage: zeroUsage() });
 
   const ids = { runId: markerRunId(i.runId), attemptId: attemptIdOf(i.taskInstanceId, i.reworkRound, i.attempt) };
@@ -114,16 +118,52 @@ async function attempt(d: TaskExecutionDeps, i: TaskAttemptInput, leftovers: Lef
   const mounts = (task.workspaces ?? []).map((w) => ({ id: w.id, repo: def.workspaces[w.id].repo, mode: w.mode, sha: i.workspaceShas[w.id] }));
   const ws = await prepareWorkspaces({ runConfig, taskId: task.id, ids, claimDir: d.claimDir, mounts, root: d.workspaceRoot, taskWritable: [d.attemptRoot] });
   try {
-    const cwd = task.args.cwd.workspace;
-    const worktree = mounts.find((m) => m.id === cwd)?.mode === "rw" ? ws.worktree : ws.exports.find((e) => e.id === cwd)?.path;
-    const { result: r, cleanup } = await runCommand(c, {
-      args: task.args, worktree: worktree ?? "", read: [...d.read, ...ws.read], write: ws.write,
-      profileEnv: def.permissionProfiles[task.permissionProfile ?? ""]?.env ?? [], hostEnv: d.hostEnv,
-      ids, recordDir: d.recordDir, claimDir: d.claimDir, attemptDir: path.join(d.attemptRoot, ids.attemptId),
-      timeoutMs: i.timeoutSec * 1000, probe: d.probe,
-    });
-    for (const l of cleanup?.leftovers ?? []) leftovers.push({ kind: "process", id: String(l.pid ?? ids.attemptId), detail: l.reason });
-    return r;
+    const run = async (args: CommandRun["args"], at: typeof ids, timeoutMs: number, checkId?: string) => {
+      const cwd = args.cwd.workspace;
+      const worktree = mounts.find((m) => m.id === cwd)?.mode === "rw" ? ws.worktree : ws.exports.find((e) => e.id === cwd)?.path;
+      const { result: r, cleanup } = await runCommand(checkId ? { ...c, outputs: {} } : c, {
+        args, worktree: worktree ?? "", read: [...d.read, ...ws.read], write: ws.write,
+        profileEnv: def.permissionProfiles[task.permissionProfile ?? ""]?.env ?? [], hostEnv: d.hostEnv,
+        ids: at, recordDir: d.recordDir, claimDir: d.claimDir, attemptDir: path.join(d.attemptRoot, at.attemptId),
+        timeoutMs, probe: d.probe, ...(checkId ? { checkId } : {}),
+      });
+      for (const l of cleanup?.leftovers ?? []) leftovers.push({ kind: "process", id: String(l.pid ?? at.attemptId), detail: l.reason });
+      return r;
+    };
+    if (!verify) return await run(task.args!, ids, i.timeoutSec * 1000);
+
+    // §8: the engine runs each declared check itself, in order, each with its own ids, dir and execution record.
+    const start = Date.now(), deadline = start + i.timeoutSec * 1000;
+    const runs: CheckRun[] = [], executions: Execution[] = [], parts: Part[] = [];
+    for (const [j, k] of (task.checks ?? []).entries()) {
+      const base = { id: k.id, mandatory: k.mandatory, ...(k.command.expectExit ? { expectExit: k.command.expectExit } : {}) };
+      if (Date.now() >= deadline || Context.current().cancellationSignal.aborted) {
+        runs.push({ ...base, failure: { class: "timeout", message: "the verify task ended before this check ran" } });
+        continue;
+      }
+      const r = await run(k.command, { ...ids, attemptId: `${ids.attemptId}-c${j}` }, deadline - Date.now(), k.id);
+      executions.push(...r.executions);
+      parts.push(...r.parts);
+      runs.push({ ...base, ...(r.executions[0] ? { execution: r.executions[0] } : {}), ...(r.failure ? { failure: r.failure } : {}) });
+    }
+    const target = task.targets![0], same = def.tasks.find((t) => t.id === target)?.forEach?.items === task.forEach?.items;
+    const v = buildVerdict({
+      taskInstanceId: i.itemKey !== undefined && same ? `${target}[${i.itemKey}]` : target,
+      artifacts: Object.entries(task.inputs ?? {}).filter(([, b]) => task.targets!.includes(b.from?.split(".")[0] ?? "")).flatMap(([n]) => i.inputs[n] ?? []),
+    }, runs);
+    const outputs: Record<string, ArtifactRef> = {};
+    let error: unknown;
+    try {
+      if (v.overall === "fail") {
+        const tail = (id: string) => (executions.find((x) => x.executionId === id)?.evidence ?? []).map((r) => store.read(r).subarray(-400).toString("utf8")).join("\n");
+        const text = reworkText(v, Object.fromEntries((task.checks ?? []).map((k) => [k.id, k.description])), tail);
+        v.reworkInstructions = outputs["rework-instructions"] = store.commitBytes(Buffer.from(text), commitMeta(c, "rework-instructions", { type: "tb.payload/v1", mediaType: "text/plain" })).ref;
+      }
+      outputs.verdict = store.commitBytes(Buffer.from(JSON.stringify(v)), commitMeta(c, "verdict", { type: "tb.verdict/v1", mediaType: "application/json" })).ref;
+    } catch (e) {
+      error = e instanceof ArtifactError && e.failureClass === "output_invalid" ? new AdapterFailure("verdict_invalid", e.message) : e;
+    }
+    return result({ ...c, outputs: {} }, { outputs, error, executions, parts, usage: { ...zeroUsage(), durationMs: Date.now() - start } });
   } finally {
     leftovers.push(...(await ws.teardown()).leftovers);
   }
