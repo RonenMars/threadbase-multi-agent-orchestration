@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/failure-class.schema.json",
+  "title": "Failure class (contract §12)",
+  "type": "string",
+  "enum": [
+    "invalid_definition",
+    "contract_version_unsupported",
+    "config_unavailable",
+    "permission_denied",
+    "permission_unenforceable",
+    "resource_timeout",
+    "tool_unavailable",
+    "tool_failed",
+    "agent_error",
+    "agent_limit",
+    "output_invalid",
+    "verdict_invalid",
+    "verification_failed",
+    "rework_exhausted",
+    "budget_exceeded",
+    "limit_exceeded",
+    "timeout",
+    "cancelled",
+    "dependency_failed",
+    "infrastructure",
+    "internal"
+  ]
+}

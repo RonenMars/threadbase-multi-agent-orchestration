@@ -1,0 +1,734 @@
+{
+  "contractVersion": "1.0",
+  "id": "landing-page",
+  "version": "1.0.0",
+  "paramsSchema": {
+    "type": "object",
+    "required": [
+      "slug",
+      "ref"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "slug": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "ref": {
+        "type": "string"
+      }
+    }
+  },
+  "roles": {
+    "copywriter": {
+      "runtime": "text",
+      "modelTier": "strong",
+      "effort": "high",
+      "systemPrompt": {
+        "file": "prompts/copywriter.md"
+      },
+      "tools": [],
+      "maxTurns": 1,
+      "budgetMicroUsd": 1000000
+    },
+    "translator": {
+      "runtime": "text",
+      "modelTier": "strong",
+      "effort": "medium",
+      "systemPrompt": {
+        "file": "prompts/translator.md"
+      },
+      "tools": [],
+      "maxTurns": 1,
+      "budgetMicroUsd": 500000
+    }
+  },
+  "artifactTypes": {
+    "brief": {
+      "schema": {
+        "type": "object",
+        "required": [
+          "slug",
+          "languages",
+          "facts"
+        ]
+      },
+      "mediaType": "application/json"
+    },
+    "manifest": {
+      "schema": {
+        "type": "object"
+      },
+      "mediaType": "application/json"
+    },
+    "language-list": {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z]{2}$"
+        }
+      },
+      "mediaType": "application/json"
+    },
+    "locale": {
+      "schema": {
+        "type": "object",
+        "required": [
+          "lang",
+          "strings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "lang": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$"
+          },
+          "strings": {
+            "type": "object"
+          }
+        }
+      },
+      "mediaType": "application/json"
+    },
+    "site": {
+      "schema": {},
+      "mediaType": "application/x-tar",
+      "visibility": "publishable"
+    }
+  },
+  "resources": {
+    "port-8123": {
+      "capacity": 1,
+      "scope": "host"
+    }
+  },
+  "workspaces": {
+    "factory": {
+      "repo": "factory",
+      "ref": {
+        "param": "ref"
+      },
+      "mode": "rw"
+    }
+  },
+  "permissionProfiles": {
+    "model": {
+      "fs": {
+        "read": [],
+        "write": [
+          "artifacts"
+        ]
+      },
+      "network": "none",
+      "tools": [],
+      "commands": [],
+      "secrets": [],
+      "env": []
+    },
+    "check": {
+      "fs": {
+        "read": [
+          "factory"
+        ],
+        "write": [
+          "artifacts"
+        ]
+      },
+      "network": "none",
+      "tools": [],
+      "commands": [
+        [
+          "node",
+          "workflow/step.mjs"
+        ]
+      ],
+      "secrets": [],
+      "env": [
+        "PATH",
+        "HOME",
+        "LANG"
+      ]
+    },
+    "build": {
+      "fs": {
+        "read": [
+          "factory"
+        ],
+        "write": [
+          "factory",
+          "artifacts"
+        ]
+      },
+      "network": "none",
+      "tools": [],
+      "commands": [
+        [
+          "node",
+          "workflow/step.mjs"
+        ]
+      ],
+      "secrets": [],
+      "env": [
+        "PATH",
+        "HOME",
+        "LANG"
+      ]
+    },
+    "browser": {
+      "fs": {
+        "read": [
+          "factory"
+        ],
+        "write": [
+          "artifacts"
+        ]
+      },
+      "network": {
+        "loopbackPorts": [
+          8123
+        ]
+      },
+      "tools": [],
+      "commands": [
+        [
+          "node",
+          "workflow/step.mjs"
+        ]
+      ],
+      "secrets": [],
+      "env": [
+        "PATH",
+        "HOME",
+        "LANG"
+      ]
+    }
+  },
+  "tasks": [
+    {
+      "id": "intake",
+      "kind": "tool",
+      "dependsOn": [],
+      "inputs": {
+        "slug": {
+          "param": "slug"
+        }
+      },
+      "outputs": {
+        "brief": {
+          "type": "brief",
+          "required": true
+        },
+        "manifest": {
+          "type": "manifest",
+          "required": true
+        },
+        "languages": {
+          "type": "language-list",
+          "required": true
+        }
+      },
+      "requires": [
+        "tool.command"
+      ],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "rw"
+        }
+      ],
+      "permissionProfile": "build",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 600,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "adapter": "tool.command",
+      "args": {
+        "argv": [
+          "node",
+          "workflow/step.mjs",
+          "node",
+          "checks/brief.mjs",
+          "{site}",
+          "&&",
+          "node",
+          "checks/tokens.mjs",
+          "{site}",
+          "&&",
+          "node",
+          "workflow/intake.mjs",
+          "{site}"
+        ],
+        "cwd": {
+          "workspace": "factory"
+        },
+        "env": [
+          "PATH",
+          "HOME",
+          "LANG"
+        ],
+        "expectExit": [
+          0
+        ],
+        "outputs": {
+          "brief": "out/brief.json",
+          "manifest": "out/manifest.json",
+          "languages": "out/languages.json"
+        }
+      }
+    },
+    {
+      "id": "copy",
+      "kind": "agent",
+      "dependsOn": [
+        "intake"
+      ],
+      "inputs": {
+        "brief": {
+          "from": "intake.brief"
+        },
+        "manifest": {
+          "from": "intake.manifest"
+        }
+      },
+      "outputs": {
+        "locale": {
+          "type": "locale",
+          "required": true
+        }
+      },
+      "requires": [],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "ro"
+        }
+      ],
+      "permissionProfile": "model",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 900,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "role": "copywriter"
+    },
+    {
+      "id": "check-copy",
+      "kind": "verify",
+      "dependsOn": [
+        "copy"
+      ],
+      "inputs": {
+        "slug": {
+          "param": "slug"
+        },
+        "locale": {
+          "from": "copy.locale"
+        }
+      },
+      "outputs": {},
+      "requires": [
+        "tool.command"
+      ],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "ro"
+        }
+      ],
+      "permissionProfile": "check",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 600,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "targets": [
+        "copy"
+      ],
+      "checks": [
+        {
+          "id": "locale",
+          "description": "The default locale fits the key manifest, its markup rules and the brief's figures.",
+          "mandatory": true,
+          "command": {
+            "argv": [
+              "node",
+              "workflow/step.mjs",
+              "node",
+              "checks/locale.mjs",
+              "{site}",
+              "{lang}"
+            ],
+            "cwd": {
+              "workspace": "factory"
+            },
+            "env": [
+              "PATH",
+              "HOME",
+              "LANG"
+            ],
+            "expectExit": [
+              0
+            ]
+          }
+        }
+      ],
+      "onFail": {
+        "rework": [
+          "copy"
+        ],
+        "maxRework": 2
+      }
+    },
+    {
+      "id": "translate",
+      "kind": "agent",
+      "dependsOn": [
+        "check-copy"
+      ],
+      "inputs": {
+        "brief": {
+          "from": "intake.brief"
+        },
+        "manifest": {
+          "from": "intake.manifest"
+        },
+        "base": {
+          "from": "copy.locale"
+        }
+      },
+      "outputs": {
+        "locale": {
+          "type": "locale",
+          "required": true
+        }
+      },
+      "requires": [],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "ro"
+        }
+      ],
+      "permissionProfile": "model",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 900,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "role": "translator",
+      "forEach": {
+        "items": "intake.languages",
+        "as": "lang",
+        "maxItems": 4
+      }
+    },
+    {
+      "id": "check-translation",
+      "kind": "verify",
+      "dependsOn": [
+        "translate"
+      ],
+      "inputs": {
+        "slug": {
+          "param": "slug"
+        },
+        "base": {
+          "from": "copy.locale"
+        },
+        "locale": {
+          "from": "translate.locale"
+        }
+      },
+      "outputs": {},
+      "requires": [
+        "tool.command"
+      ],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "ro"
+        }
+      ],
+      "permissionProfile": "check",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 600,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "forEach": {
+        "items": "intake.languages",
+        "as": "lang",
+        "maxItems": 4
+      },
+      "targets": [
+        "translate"
+      ],
+      "checks": [
+        {
+          "id": "locale",
+          "description": "The translation fits the manifest and carries every figure of the default locale, key by key.",
+          "mandatory": true,
+          "command": {
+            "argv": [
+              "node",
+              "workflow/step.mjs",
+              "node",
+              "checks/locale.mjs",
+              "{site}",
+              "{lang}",
+              "--against",
+              "{base}"
+            ],
+            "cwd": {
+              "workspace": "factory"
+            },
+            "env": [
+              "PATH",
+              "HOME",
+              "LANG"
+            ],
+            "expectExit": [
+              0
+            ]
+          }
+        }
+      ],
+      "onFail": {
+        "rework": [
+          "translate"
+        ],
+        "maxRework": 2
+      }
+    },
+    {
+      "id": "compose",
+      "kind": "tool",
+      "dependsOn": [
+        "check-translation"
+      ],
+      "inputs": {
+        "slug": {
+          "param": "slug"
+        },
+        "base": {
+          "from": "copy.locale"
+        },
+        "locales": {
+          "from": "translate.locale"
+        }
+      },
+      "outputs": {
+        "site": {
+          "type": "site",
+          "required": true
+        }
+      },
+      "requires": [
+        "tool.command"
+      ],
+      "resources": [],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "rw"
+        }
+      ],
+      "permissionProfile": "build",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 600,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "adapter": "tool.command",
+      "args": {
+        "argv": [
+          "node",
+          "workflow/step.mjs",
+          "node",
+          "build/compose.mjs",
+          "{site}",
+          "&&",
+          "node",
+          "checks/compose.mjs",
+          "dist/{slug}",
+          "&&",
+          "mkdir",
+          "-p",
+          "out",
+          "&&",
+          "tar",
+          "-cf",
+          "out/site.tar",
+          "-C",
+          "dist/{slug}",
+          "."
+        ],
+        "cwd": {
+          "workspace": "factory"
+        },
+        "env": [
+          "PATH",
+          "HOME",
+          "LANG"
+        ],
+        "expectExit": [
+          0
+        ],
+        "outputs": {
+          "site": "out/site.tar"
+        }
+      }
+    },
+    {
+      "id": "check-site",
+      "kind": "verify",
+      "dependsOn": [
+        "compose"
+      ],
+      "inputs": {
+        "slug": {
+          "param": "slug"
+        },
+        "site": {
+          "from": "compose.site"
+        }
+      },
+      "outputs": {},
+      "requires": [
+        "tool.command"
+      ],
+      "resources": [
+        {
+          "id": "port-8123",
+          "units": 1
+        }
+      ],
+      "workspaces": [
+        {
+          "id": "factory",
+          "mode": "ro"
+        }
+      ],
+      "permissionProfile": "browser",
+      "retry": {
+        "maxAttempts": 2
+      },
+      "timeoutSec": 1200,
+      "maxExecutions": 6,
+      "maxOutputBytes": 10485760,
+      "targets": [
+        "translate"
+      ],
+      "checks": [
+        {
+          "id": "i18n",
+          "description": "Every data-i18n key resolves in every locale.",
+          "mandatory": true,
+          "command": {
+            "argv": [
+              "node",
+              "workflow/step.mjs",
+              "node",
+              "checks/i18n.mjs",
+              "{dist}"
+            ],
+            "cwd": {
+              "workspace": "factory"
+            },
+            "env": [
+              "PATH",
+              "HOME",
+              "LANG"
+            ],
+            "expectExit": [
+              0
+            ]
+          }
+        },
+        {
+          "id": "smoke",
+          "description": "The page renders whole in each language on desktop and mobile, with no axe violations.",
+          "mandatory": true,
+          "command": {
+            "argv": [
+              "node",
+              "workflow/step.mjs",
+              "npx",
+              "playwright",
+              "test"
+            ],
+            "cwd": {
+              "workspace": "factory"
+            },
+            "env": [
+              "PATH",
+              "HOME",
+              "LANG"
+            ],
+            "expectExit": [
+              0
+            ]
+          }
+        },
+        {
+          "id": "html",
+          "description": "The rendered HTML passes html-validate's standard preset.",
+          "mandatory": true,
+          "command": {
+            "argv": [
+              "node",
+              "workflow/step.mjs",
+              "npx",
+              "playwright",
+              "test",
+              "--project",
+              "desktop",
+              "&&",
+              "npx",
+              "html-validate",
+              "test-results/rendered"
+            ],
+            "cwd": {
+              "workspace": "factory"
+            },
+            "env": [
+              "PATH",
+              "HOME",
+              "LANG"
+            ],
+            "expectExit": [
+              0
+            ]
+          }
+        }
+      ],
+      "onFail": {
+        "rework": [
+          "translate"
+        ],
+        "maxRework": 2
+      }
+    }
+  ],
+  "limits": {
+    "maxConcurrency": 4,
+    "maxTaskInstances": 20,
+    "budgetMicroUsd": 2000000,
+    "timeoutSec": 1200,
+    "maxReworkRoundsTotal": 3,
+    "maxArtifactBytes": 52428800
+  }
+}

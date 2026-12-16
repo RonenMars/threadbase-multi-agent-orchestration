@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/progress-event.schema.json",
+  "title": "tb.progress/v1 (contract §11)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0"
+    },
+    "eventId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[0-9]+$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "definition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "type": {
+      "enum": [
+        "run_started",
+        "task_ready",
+        "task_started",
+        "artifact_committed",
+        "task_retrying",
+        "task_succeeded",
+        "task_failed",
+        "verdict_recorded",
+        "rework_started",
+        "resource_waiting",
+        "budget_warning",
+        "run_cancelling",
+        "run_succeeded",
+        "run_failed",
+        "run_cancelled"
+      ]
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "taskInstanceId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\[[A-Za-z0-9._-]{1,64}\\])?$"
+        },
+        "reworkRound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "taskInstanceId",
+        "reworkRound",
+        "attempt"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "leftovers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "worktree",
+                  "process",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          }
+        },
+        "cleanup": {
+          "enum": [
+            "complete",
+            "incomplete"
+          ]
+        },
+        "alsoObserved": {
+          "type": "string",
+          "enum": [
+            "timeout",
+            "cancel"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "leftovers": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "leftovers"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cleanup": {
+                "const": "incomplete"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "leftovers": {
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cleanup": {
+                "const": "complete"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "contractVersion",
+    "eventId",
+    "seq",
+    "runId",
+    "definition",
+    "ts",
+    "type",
+    "payload"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "run_succeeded",
+              "run_failed",
+              "run_cancelled"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "leftovers",
+              "cleanup"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

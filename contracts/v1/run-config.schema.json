@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/run-config.schema.json",
+  "title": "Operator run configuration (contract §3a)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
+    },
+    "modelTiers": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "repos": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^/"
+      }
+    },
+    "toolchains": {
+      "description": "1.1: per repo, paths the engine links read-only into every worktree and export of that repo (contract §3a)",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^(?!(.*/)?\\.\\.?(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    },
+    "unenforcedTasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "approvalRef": {
+            "type": "string",
+            "minLength": 1
+          },
+          "commands": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "commits": {
+            "description": "1.1: the SHA each workspace the task mounts must resolve to (contract §10)",
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "required": [
+          "taskId",
+          "approvalRef",
+          "commands"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "contractVersion",
+    "modelTiers",
+    "repos"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "contractVersion": {
+            "const": "1.0"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "toolchains"
+          ]
+        },
+        "properties": {
+          "unenforcedTasks": {
+            "items": {
+              "not": {
+                "required": [
+                  "commits"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "contractVersion": {
+            "const": "1.1"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "unenforcedTasks": {
+            "items": {
+              "required": [
+                "taskId",
+                "approvalRef",
+                "commands",
+                "commits"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

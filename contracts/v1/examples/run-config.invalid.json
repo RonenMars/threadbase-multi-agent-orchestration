@@ -1,0 +1,9 @@
+{
+  "contractVersion": "1.0",
+  "modelTiers": {
+    "standard": "example-model-id"
+  },
+  "repos": {
+    "app": "checkouts/app"
+  }
+}

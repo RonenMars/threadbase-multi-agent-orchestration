@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/run-manifest.schema.json",
+  "title": "Run manifest (contract §7)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "definition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "ref": {
+          "$ref": "artifact-ref.schema.json"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "ref"
+      ]
+    },
+    "status": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "failure-class.schema.json"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "class",
+        "message"
+      ]
+    },
+    "isolated": {
+      "type": "boolean"
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "artifact-ref.schema.json"
+          },
+          "committedAt": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          }
+        },
+        "required": [
+          "ref",
+          "committedAt"
+        ]
+      }
+    },
+    "orphans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "artifact-ref.schema.json"
+          },
+          "committedAt": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          }
+        },
+        "required": [
+          "ref",
+          "committedAt"
+        ]
+      }
+    },
+    "workspaces": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "mode": {
+            "enum": [
+              "ro",
+              "rw"
+            ]
+          }
+        },
+        "required": [
+          "repo",
+          "sha"
+        ]
+      }
+    },
+    "modelTiers": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskInstanceId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\[[A-Za-z0-9._-]{1,64}\\])?$"
+          },
+          "reworkRound": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "enforcement": {
+            "enum": [
+              "os",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "taskInstanceId",
+          "reworkRound",
+          "attempt",
+          "enforcement"
+        ]
+      }
+    },
+    "leftovers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "worktree",
+              "process",
+              "resource"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ]
+      }
+    },
+    "cleanup": {
+      "enum": [
+        "complete",
+        "incomplete"
+      ]
+    }
+  },
+  "required": [
+    "contractVersion",
+    "runId",
+    "definition",
+    "status",
+    "isolated",
+    "artifacts",
+    "orphans",
+    "workspaces",
+    "modelTiers",
+    "attempts",
+    "leftovers",
+    "cleanup"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "leftovers": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "leftovers"
+        ]
+      },
+      "then": {
+        "properties": {
+          "cleanup": {
+            "const": "incomplete"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "properties": {
+            "leftovers": {
+              "minItems": 1
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "cleanup": {
+            "const": "complete"
+          }
+        }
+      }
+    }
+  ]
+}

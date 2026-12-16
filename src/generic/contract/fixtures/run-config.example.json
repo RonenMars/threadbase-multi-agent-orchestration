@@ -1,0 +1,14 @@
+{
+  "contractVersion": "1.1",
+  "modelTiers": {
+    "strong": "claude-opus-5-5"
+  },
+  "repos": {
+    "factory": "/srv/checkouts/landing-factory"
+  },
+  "toolchains": {
+    "factory": {
+      "node_modules": "/srv/toolchains/landing-factory/node_modules"
+    }
+  }
+}

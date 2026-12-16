@@ -1,0 +1,26 @@
+{
+  "contractVersion": "1.0",
+  "runId": "sample-001",
+  "definition": {
+    "artifactId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "type": "tb.definition/v1",
+    "mediaType": "application/json",
+    "bytes": 512,
+    "visibility": "internal",
+    "redaction": "none"
+  },
+  "params": {
+    "ref": "main"
+  },
+  "limits": {
+    "maxConcurrency": 2
+  },
+  "runConfig": {
+    "artifactId": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "type": "tb.run-config/v1",
+    "mediaType": "application/json",
+    "bytes": 512,
+    "visibility": "internal",
+    "redaction": "none"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "contractVersion": "1.0",
+  "runId": "sample-001",
+  "definition": {
+    "id": "sample-run",
+    "version": "1.0.0",
+    "ref": {
+      "artifactId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "type": "tb.definition/v1",
+      "mediaType": "application/json",
+      "bytes": 512,
+      "visibility": "internal",
+      "redaction": "none"
+    }
+  },
+  "status": "succeeded",
+  "isolated": true,
+  "artifacts": [
+    {
+      "ref": {
+        "artifactId": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "type": "analysis",
+        "mediaType": "application/json",
+        "bytes": 512,
+        "visibility": "internal",
+        "redaction": "none",
+        "producedBy": {
+          "runId": "sample-001",
+          "taskInstanceId": "analyze[0001]",
+          "reworkRound": 0,
+          "attempt": 1
+        }
+      },
+      "committedAt": "2026-12-14T07:00:42.500Z"
+    }
+  ],
+  "orphans": [],
+  "workspaces": {
+    "source": {
+      "repo": "app",
+      "sha": "0123456789abcdef0123456789abcdef01234567",
+      "mode": "ro"
+    }
+  },
+  "modelTiers": {
+    "standard": "example-model-id"
+  },
+  "attempts": [
+    {
+      "taskInstanceId": "analyze[0001]",
+      "reworkRound": 0,
+      "attempt": 1,
+      "enforcement": "os"
+    }
+  ],
+  "leftovers": [],
+  "cleanup": "complete"
+}

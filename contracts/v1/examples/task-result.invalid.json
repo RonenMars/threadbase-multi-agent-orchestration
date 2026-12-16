@@ -1,0 +1,140 @@
+{
+  "contractVersion": "1.0",
+  "runId": "sample-001",
+  "definitionRef": {
+    "artifactId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "type": "tb.definition/v1",
+    "mediaType": "application/json",
+    "bytes": 512,
+    "visibility": "internal",
+    "redaction": "none"
+  },
+  "taskInstanceId": "check[0001]",
+  "itemKey": "0001",
+  "reworkRound": 0,
+  "attempt": 1,
+  "status": "running",
+  "inputs": {
+    "analysis": {
+      "artifactId": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "type": "analysis",
+      "mediaType": "application/json",
+      "bytes": 512,
+      "visibility": "internal",
+      "redaction": "none",
+      "producedBy": {
+        "runId": "sample-001",
+        "taskInstanceId": "analyze[0001]",
+        "reworkRound": 0,
+        "attempt": 1
+      }
+    }
+  },
+  "outputs": {
+    "verdict": {
+      "artifactId": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "type": "tb.verdict/v1",
+      "mediaType": "application/json",
+      "bytes": 512,
+      "visibility": "internal",
+      "redaction": "none",
+      "producedBy": {
+        "runId": "sample-001",
+        "taskInstanceId": "analyze[0001]",
+        "reworkRound": 0,
+        "attempt": 1
+      }
+    }
+  },
+  "executions": [
+    {
+      "executionId": "sample-001/check[0001]/r0/a1/shape-ok",
+      "checkId": "shape-ok",
+      "adapter": "tool.command",
+      "argvHash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "exitCode": 0,
+      "startedAt": "2026-12-14T07:00:00Z",
+      "endedAt": "2026-12-14T07:00:42.500Z",
+      "evidence": [
+        {
+          "artifactId": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "type": "tb.execution-log/v1",
+          "mediaType": "text/plain",
+          "bytes": 512,
+          "visibility": "internal",
+          "redaction": "none",
+          "producedBy": {
+            "runId": "sample-001",
+            "taskInstanceId": "analyze[0001]",
+            "reworkRound": 0,
+            "attempt": 1
+          }
+        }
+      ]
+    }
+  ],
+  "enforcement": "os",
+  "usage": {
+    "costMicroUsd": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "durationMs": 42500,
+    "model": "unknown",
+    "effort": "unknown"
+  },
+  "parts": [
+    {
+      "partId": "verifier-session",
+      "kind": "agent-sdk-session",
+      "enforcement": "os",
+      "probe": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "write-outside",
+            "passed": true
+          },
+          {
+            "id": "read-outside",
+            "passed": true
+          },
+          {
+            "id": "connect",
+            "passed": true
+          },
+          {
+            "id": "environment",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "partId": "shape-ok",
+      "kind": "external-command",
+      "enforcement": "os",
+      "executionId": "sample-001/check[0001]/r0/a1/shape-ok",
+      "probe": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "write-outside",
+            "passed": true
+          },
+          {
+            "id": "read-outside",
+            "passed": true
+          },
+          {
+            "id": "connect",
+            "passed": true
+          },
+          {
+            "id": "environment",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ]
+}

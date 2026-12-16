@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/verdict.schema.json",
+  "title": "tb.verdict/v1 (contract §8)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0"
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "taskInstanceId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\[[A-Za-z0-9._-]{1,64}\\])?$"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "artifact-ref.schema.json"
+          }
+        }
+      },
+      "required": [
+        "taskInstanceId",
+        "artifacts"
+      ]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "fail",
+              "blocked",
+              "not_executed"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "executionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "executedBy": {
+            "enum": [
+              "engine",
+              "agent-observation"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "mandatory",
+          "status",
+          "executedBy"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "executedBy": {
+                  "const": "agent-observation"
+                }
+              },
+              "required": [
+                "executedBy"
+              ]
+            },
+            "then": {
+              "properties": {
+                "mandatory": {
+                  "const": false
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "advisory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checkId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    "reworkInstructions": {
+      "$ref": "artifact-ref.schema.json"
+    },
+    "verifier": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "role",
+        "model"
+      ]
+    },
+    "overall": {
+      "enum": [
+        "pass",
+        "fail",
+        "blocked",
+        "not_executed"
+      ]
+    }
+  },
+  "required": [
+    "contractVersion",
+    "target",
+    "checks",
+    "advisory",
+    "overall"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "contractVersion": "1.0",
+  "target": {
+    "taskInstanceId": "analyze[0001]",
+    "artifacts": [
+      {
+        "artifactId": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "type": "analysis",
+        "mediaType": "application/json",
+        "bytes": 512,
+        "visibility": "internal",
+        "redaction": "none",
+        "producedBy": {
+          "runId": "sample-001",
+          "taskInstanceId": "analyze[0001]",
+          "reworkRound": 0,
+          "attempt": 1
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "id": "shape-ok",
+      "mandatory": true,
+      "status": "pass",
+      "executedBy": "engine",
+      "executionId": "sample-001/check[0001]/r0/a1/shape-ok"
+    },
+    {
+      "id": "reads-well",
+      "mandatory": false,
+      "status": "pass",
+      "executedBy": "agent-observation"
+    }
+  ],
+  "advisory": [
+    {
+      "text": "Two entries have no description.",
+      "checkId": "reads-well"
+    }
+  ],
+  "verifier": {
+    "role": "reviewer",
+    "model": "unknown"
+  },
+  "overall": "pass"
+}

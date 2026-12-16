@@ -1,0 +1,19 @@
+{
+  "contractVersion": "1.0",
+  "eventId": "sample-001:7",
+  "runId": "sample-001",
+  "definition": {
+    "id": "sample-run",
+    "version": "1.0.0"
+  },
+  "ts": "2026-12-14T07:00:42.500Z",
+  "type": "verdict_recorded",
+  "task": {
+    "taskInstanceId": "check[0001]",
+    "reworkRound": 0,
+    "attempt": 1
+  },
+  "payload": {
+    "overall": "pass"
+  }
+}

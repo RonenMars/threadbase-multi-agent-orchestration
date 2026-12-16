@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/start-input.schema.json",
+  "title": "Start input of projectRunWorkflow (contract §3)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "definition": {
+      "$ref": "artifact-ref.schema.json"
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {}
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "maxConcurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxTaskInstances": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "budgetMicroUsd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeoutSec": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxReworkRoundsTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "maxArtifactBytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "runConfig": {
+      "$ref": "artifact-ref.schema.json"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "runId",
+    "definition",
+    "params",
+    "runConfig"
+  ],
+  "additionalProperties": false
+}

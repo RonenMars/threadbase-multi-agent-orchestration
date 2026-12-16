@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/artifact-ref.schema.json",
+  "title": "ArtifactRef (contract §7)",
+  "type": "object",
+  "properties": {
+    "artifactId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mediaType": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "visibility": {
+      "enum": [
+        "internal",
+        "publishable"
+      ]
+    },
+    "redaction": {
+      "enum": [
+        "none",
+        "applied"
+      ]
+    },
+    "producedBy": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "taskInstanceId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\[[A-Za-z0-9._-]{1,64}\\])?$"
+        },
+        "reworkRound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "runId",
+        "taskInstanceId",
+        "reworkRound",
+        "attempt"
+      ]
+    }
+  },
+  "required": [
+    "artifactId",
+    "type",
+    "mediaType",
+    "bytes",
+    "visibility",
+    "redaction"
+  ]
+}

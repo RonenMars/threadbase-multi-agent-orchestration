@@ -1,0 +1,523 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://threadbase.sh/contracts/v1/task-result.schema.json",
+  "title": "TaskResult (contract §5)",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "definitionRef": {
+      "$ref": "artifact-ref.schema.json"
+    },
+    "taskInstanceId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\[[A-Za-z0-9._-]{1,64}\\])?$"
+    },
+    "itemKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "reworkRound": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "cancelled",
+        "skipped"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(_rework|[a-z][a-z0-9-]{0,62})$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "artifact-ref.schema.json"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "artifact-ref.schema.json"
+            }
+          }
+        ]
+      }
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "failure-class.schema.json"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "class",
+        "message",
+        "retryable"
+      ]
+    },
+    "outputs": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "$ref": "artifact-ref.schema.json"
+      }
+    },
+    "executions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "executionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checkId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "adapter": {
+            "type": "string",
+            "minLength": 1
+          },
+          "argvHash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "endedAt": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "artifact-ref.schema.json"
+            }
+          }
+        },
+        "required": [
+          "executionId",
+          "adapter",
+          "argvHash",
+          "exitCode",
+          "startedAt",
+          "endedAt",
+          "evidence"
+        ]
+      }
+    },
+    "enforcement": {
+      "enum": [
+        "os",
+        "none"
+      ]
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "agent-sdk-session",
+              "external-command",
+              "in-process-step"
+            ]
+          },
+          "enforcement": {
+            "enum": [
+              "os",
+              "none"
+            ]
+          },
+          "executionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "probe": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "passed": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "passed"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "passed",
+              "checks"
+            ]
+          }
+        },
+        "required": [
+          "partId",
+          "kind",
+          "enforcement"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "agent-sdk-session"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "enforcement": {
+                  "const": "os"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "in-process-step"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "properties": {
+                "enforcement": {
+                  "const": "none"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "external-command"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            "then": {
+              "required": [
+                "executionId",
+                "probe"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "enforcement": {
+                  "const": "os"
+                }
+              },
+              "required": [
+                "enforcement"
+              ]
+            },
+            "then": {
+              "required": [
+                "probe"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "costMicroUsd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "inputTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "costMicroUsd",
+        "inputTokens",
+        "outputTokens",
+        "durationMs",
+        "model",
+        "effort"
+      ]
+    }
+  },
+  "required": [
+    "contractVersion",
+    "runId",
+    "definitionRef",
+    "taskInstanceId",
+    "reworkRound",
+    "status",
+    "inputs",
+    "outputs",
+    "executions"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "failed",
+              "skipped"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "failure"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "attempt",
+          "enforcement",
+          "usage",
+          "parts"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "enforcement": {
+            "const": "os"
+          }
+        },
+        "required": [
+          "enforcement"
+        ]
+      },
+      "then": {
+        "required": [
+          "parts"
+        ],
+        "properties": {
+          "parts": {
+            "minItems": 1,
+            "items": {
+              "required": [
+                "probe"
+              ],
+              "properties": {
+                "enforcement": {
+                  "const": "os"
+                },
+                "probe": {
+                  "properties": {
+                    "passed": {
+                      "const": true
+                    },
+                    "checks": {
+                      "items": {
+                        "properties": {
+                          "passed": {
+                            "const": true
+                          }
+                        }
+                      },
+                      "allOf": [
+                        {
+                          "not": {
+                            "items": {
+                              "not": {
+                                "properties": {
+                                  "id": {
+                                    "const": "write-outside"
+                                  },
+                                  "passed": {
+                                    "const": true
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "passed"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "not": {
+                            "items": {
+                              "not": {
+                                "properties": {
+                                  "id": {
+                                    "const": "read-outside"
+                                  },
+                                  "passed": {
+                                    "const": true
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "passed"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "not": {
+                            "items": {
+                              "not": {
+                                "properties": {
+                                  "id": {
+                                    "const": "connect"
+                                  },
+                                  "passed": {
+                                    "const": true
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "passed"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "not": {
+                            "items": {
+                              "not": {
+                                "properties": {
+                                  "id": {
+                                    "const": "environment"
+                                  },
+                                  "passed": {
+                                    "const": true
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "passed"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

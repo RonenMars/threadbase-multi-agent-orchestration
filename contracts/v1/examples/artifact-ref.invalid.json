@@ -1,0 +1,14 @@
+{
+  "artifactId": "sha256:xyz",
+  "type": "analysis",
+  "mediaType": "application/json",
+  "bytes": 512,
+  "visibility": "internal",
+  "redaction": "none",
+  "producedBy": {
+    "runId": "sample-001",
+    "taskInstanceId": "analyze[0001]",
+    "reworkRound": 0,
+    "attempt": 1
+  }
+}
