@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { launchConfined, type AttemptIds } from "../resources/process-tree";
+import { attemptMarker, launchConfined, processArgs, scanTree, type AttemptIds } from "../resources/process-tree";
 import { ENGINE_TMP_NAMES } from "./profile";
 
 export interface OpResult { ok: boolean; errno?: string; detail?: string; names?: string[]; credentialIn?: string[] }
@@ -24,6 +24,37 @@ export function environmentProblems(names: string[], credentialIn: string[], env
     ...names.filter((n) => !known.has(n) && !n.startsWith("TB_INPUT_")).map((n) => (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(n) ? `provider-prefixed name ${n}` : `name outside env[] ${n}`)),
     ...credentialIn.map((n) => `provider credential in ${n}`),
   ];
+}
+
+/**
+ * Decision 3: the reviewed list of provider-prefixed names the CLI adds to its own children (observed in
+ * attempt2 run.json, part E: the Bash child's environment). Nothing else with a provider prefix may appear below the root.
+ */
+export const CLI_CHILD_NAMES = ["CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_SESSION_ID"];
+export interface TreeMember { pid: number; env?: string[]; args?: string[] }
+export interface TreeCheck { envAllow: string[]; engineSet: string[]; credential: CredentialCheck }
+
+/** Decision 3 over a whole tree: probe (d) strictly at the root, reviewed names below it, the credential value in no env or argv. Fails closed. */
+export function treeEnvironmentProblems(members: TreeMember[], rootPid: number, o: TreeCheck): string[] {
+  if (!members.some((m) => m.pid === rootPid)) return [`the root ${rootPid} is not in the tree`];
+  const below = new Set([...o.engineSet, ...CLI_CHILD_NAMES]);
+  return members.flatMap((m) => {
+    // macOS returns no environment for its own platform binaries: an empty one is unreadable, not clean.
+    if (!m.env?.length || !m.args) return [`${m.pid}: environment unreadable`];
+    const env = m.env.map((e): [string, string] => [e.slice(0, Math.max(e.indexOf("="), 0)), e.slice(e.indexOf("=") + 1)]);
+    const hits = credentialHits([...env, ...m.args.map((a, i): [string, string] => [`argv[${i}]`, a])], o.credential);
+    const names = env.map(([n]) => n);
+    const problems = m.pid === rootPid
+      ? environmentProblems(names, hits, o.envAllow, o.engineSet)
+      : [...names.filter((n) => /^(ANTHROPIC_|CLAUDE_CODE_)/.test(n) && !below.has(n)).map((n) => `provider-prefixed name ${n}`), ...hits.map((h) => `provider credential in ${h}`)];
+    return problems.map((p) => `${m.pid}: ${p}`);
+  });
+}
+
+/** Reads every live member of the attempt's tree (by marker) and checks it with treeEnvironmentProblems. */
+export async function scanTreeEnvironment(ids: AttemptIds, rootPid: number, o: TreeCheck): Promise<string[]> {
+  const members = await Promise.all((await scanTree(attemptMarker(ids))).map(async ({ pid }) => ({ pid, ...(await processArgs(pid)) })));
+  return treeEnvironmentProblems(members, rootPid, o);
 }
 
 /**
