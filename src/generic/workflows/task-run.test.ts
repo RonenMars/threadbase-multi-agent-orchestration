@@ -22,6 +22,12 @@ import { DEFAULT_RETRYABLE, type TaskAttemptInput, type TaskEvent, type TaskResu
 const SERVER = path.join(os.tmpdir(), "temporal-test-server-sdk-typescript-1.27.0");
 const f = fixture();
 const store = new ArtifactStore(f.sub("store"));
+// The activities read the run's store at <runsDir>/<runId>/artifacts: every run of these tests links it to the one store above.
+const runsDir = f.sub("runs");
+const linkRun = (runId: string) => {
+  const run = path.join(runsDir, runId);
+  if (!fs.existsSync(run)) { fs.mkdirSync(run); fs.symlinkSync(f.sub("store"), path.join(run, "artifacts")); }
+};
 const commit = (name: string, o: object) =>
   store.commitBytes(Buffer.from(JSON.stringify(o)), { idempotencyKey: `setup/${name}`, outputName: name, type: `e3-${name}`, mediaType: "application/json", maxBytes: 1 << 20, secrets: [] }).ref;
 
@@ -68,7 +74,7 @@ const NODE = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 const canary = path.join(f.sub("outside"), "canary");
 fs.writeFileSync(canary, "x");
 const real = createTaskExecutionActivities({
-  store, mockFixtures: fixtures, recordDir: f.records, claimDir: f.claims, attemptRoot: f.sub("attempts"), workspaceRoot: root,
+  runsDir, mockFixtures: fixtures, recordDir: f.records, claimDir: f.claims, attemptRoot: f.sub("attempts"), workspaceRoot: root,
   read: [NODE, PROBE_CHILD, f.records], hostEnv: { PATH: "/usr/bin:/bin", E3_MARK: "1" },
   probe: (p) => runProbe({ ...p, engineDir: f.records, claimDir: f.claims, stagingDir: p.cwd, engineSet: [], outsideWrite: path.join(f.tmp, "outside", "w"), outsideRead: canary, connect: [{ host: "127.0.0.1", port: 9 }] }),
 });
@@ -130,6 +136,7 @@ const runChild = async (queue: "fake" | "real", { retry, timeoutSec, ...over }: 
     contractVersion: "1.0", runId: "r1", definitionRef: DEF, runConfigRef: CFG, taskId: over.taskInstanceId.replace(/\[.*\]$/, ""), reworkRound: 0, inputs: {},
     workspaceShas: { app: SHA }, reservationMicroUsd: 0, ...over,
   };
+  linkRun(input.runId);
   if (queue === "fake") specs.set(input.taskId, { retry: retry ?? { maxAttempts: 3 }, timeoutSec: timeoutSec ?? 20 });
   // The parent's ID is run-<runId> (§3): the child signals it there.
   const r = await client.workflow.execute("testParent", { taskQueue: queue, workflowId: `run-${input.runId}`, args: [input] }) as { out: TaskRunResult; events: TaskEvent[] };

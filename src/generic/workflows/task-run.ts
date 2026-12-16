@@ -3,8 +3,8 @@
 // `ApplicationFailure.type`, retries the retryable classes, keeps the budget and signals `taskEvent` to its parent.
 // Imports only @temporalio/workflow (contract §3).
 import {
-  ActivityCancellationType, ActivityFailure, ApplicationFailure, ChildWorkflowCancellationType, ParentClosePolicy, TimeoutFailure,
-  defineSignal, getExternalWorkflowHandle, proxyActivities, workflowInfo,
+  ActivityCancellationType, ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, ChildWorkflowCancellationType, ParentClosePolicy,
+  TimeoutFailure, defineSignal, getExternalWorkflowHandle, isCancellation, proxyActivities, workflowInfo,
 } from "@temporalio/workflow";
 
 /** The contract's ArtifactRef (artifact-ref.schema.json), the same shape as artifacts/store.ts, which workflow code may not import. */
@@ -49,8 +49,8 @@ export interface TaskEvent {
   type: "task_started" | "artifact_committed" | "task_retrying" | "task_succeeded" | "task_failed";
   ts: string;
   task: { taskInstanceId: string; reworkRound: number; attempt: number };
-  /** failure on task_retrying and task_failed; outputs (the attempt's committed refs) on artifact_committed. */
-  payload: { failure?: { class: string; message: string }; outputs?: Record<string, ArtifactRef> };
+  /** failure on task_retrying and task_failed; outputs (the attempt's committed refs) on artifact_committed; leftovers and cleanup on a cancelled child's task_failed (§14). */
+  payload: { failure?: { class: string; message: string }; outputs?: Record<string, ArtifactRef>; leftovers?: Leftover[]; cleanup?: "complete" | "incomplete" };
 }
 export const taskEvent = defineSignal<[TaskEvent]>("taskEvent");
 
@@ -71,7 +71,7 @@ export const taskRunChildOptions = (i: TaskRunInput) => ({
 });
 
 type Activities = {
-  loadTaskSpec(i: { definitionRef: ArtifactRef; taskId: string }): Promise<TaskSpecLimits>;
+  loadTaskSpec(i: { runId: string; definitionRef: ArtifactRef; taskId: string }): Promise<TaskSpecLimits>;
   executeTaskAttempt(i: TaskAttemptInput): Promise<TaskAttemptOutput>;
 };
 const LOAD_TIMEOUT_SEC = 60;
@@ -90,7 +90,7 @@ export async function taskRunWorkflow(i: TaskRunInput): Promise<TaskRunResult> {
   let spec: TaskSpecLimits;
   try {
     const { loadTaskSpec } = proxyActivities<Activities>({ startToCloseTimeout: LOAD_TIMEOUT_SEC * 1000, retry: { maximumAttempts: 1 } });
-    spec = await loadTaskSpec({ definitionRef: i.definitionRef, taskId: i.taskId });
+    spec = await loadTaskSpec({ runId: i.runId, definitionRef: i.definitionRef, taskId: i.taskId });
   } catch (e) {
     const r = failed(i, 1, LOAD_TIMEOUT_SEC, [], e, 0).result; // no attempt started: nothing spent, nothing to retry
     await emit("task_failed", 1, failure(r));
@@ -102,43 +102,55 @@ export async function taskRunWorkflow(i: TaskRunInput): Promise<TaskRunResult> {
   const maxAttempts = Math.min(spec.retry.maxAttempts, MAX_ATTEMPTS);
   const leftovers: Leftover[] = [];
   let spent = 0;
-  for (let attempt = 1; ; attempt++) {
-    const remaining = Math.max(0, i.reservationMicroUsd - spent);
-    await emit("task_started", attempt);
-    const started = Date.now();
-    let out: TaskAttemptOutput;
-    const { executeTaskAttempt } = proxyActivities<Activities>({
-      activityId: idempotencyKey(i.runId, i.taskInstanceId, i.reworkRound, attempt),
-      startToCloseTimeout: spec.timeoutSec * 1000, heartbeatTimeout: 2 * heartbeatSec * 1000,
-      retry: { maximumAttempts: 1 }, cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
-    });
-    try {
-      out = await executeTaskAttempt({
-        runId: i.runId, definitionRef: i.definitionRef, runConfigRef: i.runConfigRef, taskId: i.taskId, taskInstanceId: i.taskInstanceId,
-        ...(i.itemKey === undefined ? {} : { itemKey: i.itemKey }), reworkRound: i.reworkRound, attempt, inputs: i.inputs, workspaceShas: i.workspaceShas, timeoutSec: spec.timeoutSec,
-        ...(spec.retry.retryOn ? { retryOn: spec.retry.retryOn } : {}), heartbeatSec, remainingMicroUsd: i.reservationMicroUsd > 0 ? remaining : null,
+  let attempt = 1;
+  try {
+    for (; ; attempt++) {
+      const remaining = Math.max(0, i.reservationMicroUsd - spent);
+      await emit("task_started", attempt);
+      const started = Date.now();
+      let out: TaskAttemptOutput;
+      const { executeTaskAttempt } = proxyActivities<Activities>({
+        activityId: idempotencyKey(i.runId, i.taskInstanceId, i.reworkRound, attempt),
+        startToCloseTimeout: spec.timeoutSec * 1000, heartbeatTimeout: 2 * heartbeatSec * 1000,
+        retry: { maximumAttempts: 1 }, cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
       });
-    } catch (e) {
-      out = failed(i, attempt, spec.timeoutSec, retryOn, e, Date.now() - started);
-    }
-    const r = out.result;
-    leftovers.push(...out.leftovers);
-    // §13: no result or an unknown cost settles at the attempt's full remaining reservation.
-    spent += r.usage.costMicroUsd ?? remaining;
-    if (Object.keys(r.outputs).length) await emit("artifact_committed", attempt, { outputs: r.outputs }); // §11: one per attempt
-    if (r.status === "succeeded") {
-      await emit("task_succeeded", attempt);
+      try {
+        out = await executeTaskAttempt({
+          runId: i.runId, definitionRef: i.definitionRef, runConfigRef: i.runConfigRef, taskId: i.taskId, taskInstanceId: i.taskInstanceId,
+          ...(i.itemKey === undefined ? {} : { itemKey: i.itemKey }), reworkRound: i.reworkRound, attempt, inputs: i.inputs, workspaceShas: i.workspaceShas, timeoutSec: spec.timeoutSec,
+          ...(spec.retry.retryOn ? { retryOn: spec.retry.retryOn } : {}), heartbeatSec, remainingMicroUsd: i.reservationMicroUsd > 0 ? remaining : null,
+        });
+      } catch (e) {
+        out = failed(i, attempt, spec.timeoutSec, retryOn, e, Date.now() - started);
+      }
+      const r = out.result;
+      leftovers.push(...out.leftovers);
+      // §13: no result or an unknown cost settles at the attempt's full remaining reservation.
+      spent += r.usage.costMicroUsd ?? remaining;
+      if (Object.keys(r.outputs).length) await emit("artifact_committed", attempt, { outputs: r.outputs }); // §11: one per attempt
+      if (r.status === "succeeded") {
+        await emit("task_succeeded", attempt);
+        return { result: r, spentMicroUsd: spent, leftovers };
+      }
+      const retry = retryOn.includes(r.failure!.class) && attempt < maxAttempts;
+      if (retry && i.reservationMicroUsd > 0 && spent >= i.reservationMicroUsd)
+        r.failure = { class: "budget_exceeded", message: `no budget left for attempt ${attempt + 1} after ${r.failure!.class}: ${r.failure!.message}`, retryable: false };
+      else if (retry) {
+        await emit("task_retrying", attempt, failure(r));
+        continue;
+      }
+      await emit("task_failed", attempt, failure(r));
       return { result: r, spentMicroUsd: spent, leftovers };
     }
-    const retry = retryOn.includes(r.failure!.class) && attempt < maxAttempts;
-    if (retry && i.reservationMicroUsd > 0 && spent >= i.reservationMicroUsd)
-      r.failure = { class: "budget_exceeded", message: `no budget left for attempt ${attempt + 1} after ${r.failure!.class}: ${r.failure!.message}`, retryable: false };
-    else if (retry) {
-      await emit("task_retrying", attempt, failure(r));
-      continue;
-    }
-    await emit("task_failed", attempt, failure(r));
-    return { result: r, spentMicroUsd: spent, leftovers };
+  } catch (e) {
+    if (!isCancellation(e)) throw e;
+    // §14: a cancelled child reports what its attempts left, the cancelled one's included, before its cancellation
+    // completes; the parent carries it into run_cancelled.
+    const cause = e instanceof ActivityFailure ? e.cause : e;
+    if (cause instanceof CancelledFailure) leftovers.push(...((cause.details?.[0] as { leftovers?: Leftover[] } | undefined)?.leftovers ?? []));
+    await CancellationScope.nonCancellable(() =>
+      emit("task_failed", attempt, { failure: { class: "cancelled", message: "the run was cancelled" }, leftovers, cleanup: leftovers.length ? "incomplete" : "complete" }));
+    throw e;
   }
 }
 

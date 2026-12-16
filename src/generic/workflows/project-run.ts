@@ -80,6 +80,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
   setHandler(taskEventSignal, (e) => {
     if (!def || !CHILD_EVENTS.has(e?.type) || JSON.stringify(e).length > MAX_PAYLOAD) return;
     emit(e.type, e.payload ?? {}, e.task, e.ts); // the child's own ts (§11)
+    leftovers.push(...(e.payload?.leftovers ?? [])); // §14: a cancelled child's, sent before it closes (it returns no result)
   });
 
   // ---- admission ----
