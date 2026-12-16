@@ -7,10 +7,18 @@ const { stubTask } = proxyActivities<{ stubTask(input: any): Promise<any> }>({ s
 export async function taskRunWorkflow(input: any): Promise<any> {
   const parent = workflowInfo().parent!;
   const task = { taskInstanceId: input.taskInstanceId, reworkRound: input.reworkRound, attempt: 1 };
-  await getExternalWorkflowHandle(parent.workflowId, parent.runId).signal("taskEvent", { type: "task_started", task, payload: {} });
+  const parentHandle = getExternalWorkflowHandle(parent.workflowId, parent.runId);
+  await parentHandle.signal("taskEvent", { type: "task_started", task, payload: {} });
   if (input.taskId === "hang") {
     // cancel test: only a parent cancel ends it; a short cleanup on cancel shows the parent waits for the child
     try { await sleep("1 day"); } catch (e) { await CancellationScope.nonCancellable(() => sleep("10 seconds")); throw e; }
   }
-  return stubTask(input);
+  const result = await stubTask(input);
+  if (input.taskId === "chatty") {
+    // progress-log test: signal what a real child sends after its attempt
+    await Promise.all(Object.entries<any>(result.outputs).map(([outputName, ref]) =>
+      parentHandle.signal("taskEvent", { type: "artifact_committed", task, payload: { outputName, artifactId: ref.artifactId } })));
+    await parentHandle.signal("taskEvent", { type: "task_succeeded", task, payload: {} });
+  }
+  return result;
 }

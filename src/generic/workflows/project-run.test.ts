@@ -209,6 +209,56 @@ describe("projectRunWorkflow", () => {
     expect(startedIds("implicit").sort()).toEqual(["a", "u"]);
   });
 
+  it("fails limit_exceeded rather than start a child whose input passes 4 KB", async () => {
+    const items = Array.from({ length: 30 }, (_, i) => `i${i}`);
+    const d = def([task("u", []), { ...task("f", ["u"]), forEach: { items: "u.out", as: "item", maxItems: 30 } }, task("g", ["f"])], { maxTaskInstances: 50, maxConcurrency: 10 });
+    const h = await start("big-input", d, { behave: { u: { content: JSON.stringify(items) } } });
+    expect(await failureOf(h)).toMatchObject({ type: "limit_exceeded" });
+    const st = await status(h);
+    expect(st.tasks["f[29]"]).toMatchObject({ state: "succeeded" });
+    expect(st.tasks.g).toMatchObject({ state: "failed", failureClass: "limit_exceeded" }); // 30 fan-in refs > 4 KB
+    expect(startedIds("big-input")).toHaveLength(31);
+    expect(startedIds("big-input")).not.toContain("g");
+  });
+
+  it("keeps the last 200 progress events; seq never repeats across eviction", async () => {
+    // 18 instances x (ready, started, 10 artifact_committed, succeeded) + more: over 200 events.
+    // `hang` keeps the run open, so the pages are read from the live workflow, not by replaying a closed one.
+    const items = Array.from({ length: 18 }, (_, i) => `i${i}`);
+    const outputs = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`o${i}`, { type: "manifest", required: true }]));
+    const chatty = { ...task("chatty", ["u"]), forEach: { items: "u.out", as: "item", maxItems: 18 }, outputs };
+    const h = await start("evict", def([task("u", []), chatty, task("hang", [])], { maxTaskInstances: 20, maxConcurrency: 6 }), {
+      behave: { u: { content: JSON.stringify(items) } },
+    });
+    const chattyDone = async () => {
+      const t = (await status(h)).tasks;
+      return items.every((_, k) => t[`chatty[${String(k).padStart(2, "0")}]`]?.state === "succeeded");
+    };
+    // page while the run goes: the cursor only moves forward, even while old events are evicted
+    const live: number[] = [];
+    let after = 0;
+    for (let finished = false; ; ) {
+      const page = await progress(h, after);
+      live.push(...page.events.map((e: any) => e.seq));
+      after = page.nextSeq;
+      if (!page.events.length && finished) break;
+      if (!page.events.length) finished = await chattyDone();
+      else await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(live.every((s, i) => i === 0 || s > live[i - 1])).toBe(true);
+    // exactly the last 200 remain, contiguous, and an evicted cursor resumes at the oldest kept event
+    const kept: any[] = [];
+    for (let a = 0, page: any; (page = await progress(h, a)).events.length; a = page.nextSeq) kept.push(...page.events);
+    const last = kept.at(-1).seq;
+    expect(last).toBeGreaterThan(200);
+    expect(live.at(-1)).toBe(last);
+    expect(kept.map((e) => e.seq)).toEqual(Array.from({ length: 200 }, (_, i) => last - 199 + i));
+    expect((await progress(h, 5)).events[0].seq).toBe(last - 199);
+    for (const e of kept) expect(validateProgressEvent(e)).toEqual([]);
+    await h.cancel();
+    expect((await failureOf(h)).name).toBe("CancelledFailure");
+  });
+
   it("rejects a second start of the same run id (REJECT_DUPLICATE)", async () => {
     const d = def([task("a", [])]);
     const h = await start("dup", d);
