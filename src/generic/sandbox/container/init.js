@@ -1,15 +1,74 @@
 // Plain JavaScript: the image's node runs it as the container's PID 1, without a loader.
-// argv[2]: config file {argv, env, cwd, credential: {salt, hash, length}, scanMs, forward?: {port, socket}, out: {stdout, stderr}}.
+// argv[2]: config file {argv, env, cwd, credential: {salt, hash, length}, scanMs, forward?: {port}, channel: CHANNEL, out: {stdout, stderr}}.
 // argv[3]: the /proc root; "/proc" unless a test gives a fixture tree.
-// Starts the forwarder, scans every process's environment before the task, while it runs and after it, then exits with
-// the task's code. Prints one JSON line per scan and one for the exit: names and hit names only, never a value.
+// stdin's first line is the channel key, read before the task exists; then stdin and stdout carry the channel: sealed frames,
+// the host's in, init's out. Init serves 127.0.0.1:port to the task and tunnels each connection over the channel; it scans
+// every process's environment before the task, while it runs and after it, then exits with the task's code. Its reports
+// (one per scan, one for the exit) carry names and hit names only, never a value.
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { credentialHits } = require("../../permissions/probe-child.js");
 
-const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+// A frame is `<hmac> <json>`: HMAC-SHA256 over the direction ("h" host to init, "i" init to host), the frame's number in
+// that direction and the JSON. Without the key nothing is forged; a dropped, replayed or reordered frame fails to open.
+const mac = (key, dir, seq, json) => crypto.createHmac("sha256", key).update(`${dir}${seq} ${json}`).digest();
+const seal = (key, dir, seq, o) => { const json = JSON.stringify(o); return `${mac(key, dir, seq, json).toString("hex")} ${json}\n`; };
+function unseal(key, dir, seq, line) {
+  const got = Buffer.from(line.slice(0, 64), "hex"), json = line.slice(65);
+  return line[64] === " " && got.length === 32 && crypto.timingSafeEqual(got, mac(key, dir, seq, json)) ? JSON.parse(json) : null;
+}
+
+/**
+ * One end of the channel: reads `theirs` frames from r, writes `mine` frames to w, and carries the connections in conns.
+ * on.open makes the socket for a peer's open frame (none: refused), up to maxConns at once; on.frame takes every other
+ * frame; on.bad hears of each line that does not open as the next frame (skipped) and of a line over maxLine, which ends
+ * the reading. Data for a connection whose peer stops reading past maxBuffered closes it.
+ */
+function channel(key, mine, theirs, r, w, limits, on) {
+  let sent = 0, next = 0, paused = false, rest = "", dead = false;
+  const conns = new Map();
+  // ponytail: one pause for every connection while the channel's writer is full (head-of-line), per connection if it matters.
+  const send = (f, done) => {
+    if (w.write(seal(key, mine, sent++, f), done) || paused) return;
+    paused = true;
+    for (const s of conns.values()) s.pause();
+    w.once("drain", () => { paused = false; for (const s of conns.values()) s.resume(); });
+  };
+  const add = (c, s) => {
+    conns.set(c, s);
+    s.on("data", (d) => { for (let i = 0; i < d.length; i += limits.chunk) send({ t: "d", c, d: d.subarray(i, i + limits.chunk).toString("base64") }); })
+      .on("error", () => {}) // the close that follows sends the close frame
+      .on("close", () => { if (conns.delete(c)) send({ t: "c", c }); });
+  };
+  const frame = (f) => {
+    const s = conns.get(f.c);
+    if (f.t === "c") { if (conns.delete(f.c)) s.end(); }
+    else if (f.t === "d") { if (s) { s.write(Buffer.from(f.d, "base64")); if (s.writableLength > limits.maxBuffered) s.destroy(); } }
+    else if (f.t === "o") { const o = conns.size < limits.maxConns && on.open?.(); if (o) add(f.c, o); else send({ t: "c", c: f.c }); }
+    else on.frame(f);
+  };
+  r.setEncoding("utf8");
+  r.on("data", (d) => {
+    if (dead) return;
+    const lines = (rest + d).split("\n");
+    rest = lines.pop();
+    if ([rest, ...lines].some((l) => l.length > limits.maxLine)) { dead = true; return on.bad(); }
+    for (const l of lines) { const f = unseal(key, theirs, next, l); if (f) { next++; frame(f); } else on.bad(); }
+  });
+  return { send, add, conns, close: () => { for (const s of conns.values()) s.destroy(); conns.clear(); } };
+}
+
+/** The key line, read a byte at a time so nothing after it is consumed here. */
+function readKey() {
+  const b = Buffer.alloc(1);
+  let hex = "";
+  while (hex.length <= 64 && fs.readSync(0, b) === 1 && b[0] !== 10) hex += String.fromCharCode(b[0]);
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw Object.assign(new Error("no channel key"), { code: "ENOKEY" });
+  return Buffer.from(hex, "hex");
+}
 
 /** Every process under procRoot with its env names and credential hits, or unreadable. Ended processes and zombies are skipped. */
 function scanProc(procRoot, credential) {
@@ -35,14 +94,18 @@ function scanProc(procRoot, credential) {
 
 async function main() {
   const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), procRoot = process.argv[3] || "/proc";
-  const scan = (phase, root) => say({ scan: phase, self: process.pid, root, members: scanProc(procRoot, c.credential) });
+  let bad = false, n = 0;
+  const ch = channel(readKey(), "i", "h", process.stdin, process.stdout, c.channel, { frame: () => {}, bad: () => {
+    if (!bad) { bad = true; ch.send({ problem: "init: input that is not the host's" }); }
+  } });
+  const scan = (phase, root) => ch.send({ scan: phase, self: process.pid, root, members: scanProc(procRoot, c.credential) });
   let server;
   if (c.forward) {
-    // With --network none, the proxy is reached through its unix socket, mounted in; the task sees 127.0.0.1:port.
+    // With --network none, the task's 127.0.0.1:port is tunnelled to the host, which connects each connection on to the proxy.
+    // The host bounds the connections: past maxConns it answers the open frame with a close.
     server = net.createServer((s) => {
-      const u = net.connect(c.forward.socket), end = () => { s.destroy(); u.destroy(); };
-      s.pipe(u).pipe(s);
-      for (const x of [s, u]) x.on("error", end).on("close", end);
+      ch.send({ t: "o", c: n });
+      ch.add(n++, s);
     });
     await new Promise((resolve, reject) => server.once("error", reject).listen(c.forward.port, "127.0.0.1", resolve));
   }
@@ -56,10 +119,9 @@ async function main() {
   clearInterval(timer);
   scan("after", child.pid ?? null);
   server?.close();
-  say({ exit });
-  process.exit(exit.code ?? 128);
+  ch.send({ exit }, () => process.exit(exit.code ?? 128));
 }
 
-module.exports = { scanProc };
-// The code only: a message could quote the config, which holds the task's env.
-if (require.main === module) main().catch((e) => { say({ error: e.code || "failed" }); process.exit(125); });
+module.exports = { scanProc, seal, unseal, channel };
+// The code only, on stderr (the docker CLI's, kept in the record): a message could quote the config, which holds the task's env.
+if (require.main === module) main().catch((e) => { process.stderr.write(`${JSON.stringify({ error: e.code || "failed" })}\n`); process.exit(125); });

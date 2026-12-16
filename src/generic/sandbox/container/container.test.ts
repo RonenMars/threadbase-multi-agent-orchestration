@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { Duplex, PassThrough, Writable } from "node:stream";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -9,7 +12,13 @@ import {
   type ContainerRun, type ScanReport,
 } from "./container";
 
-const { scanProc } = require("./init.js") as { scanProc(procRoot: string, c: ReturnType<typeof credentialCheck>): unknown[] };
+const { scanProc, seal, unseal, channel } = require("./init.js") as {
+  scanProc(procRoot: string, c: ReturnType<typeof credentialCheck>): unknown[];
+  seal(key: Buffer, dir: string, seq: number, o: object): string;
+  unseal(key: Buffer, dir: string, seq: number, line: string): Record<string, unknown> | null;
+  channel(key: Buffer, mine: string, theirs: string, r: NodeJS.ReadableStream, w: NodeJS.WritableStream, limits: object,
+    on: { open?: () => Duplex; frame: (f: object) => void; bad: () => void }): { send(f: object): void; add(c: number, s: Duplex): void; close(): void };
+};
 
 // No docker anywhere: every test drives fake-docker.js. Everything here lives in one mkdtemp dir, removed by its exact path.
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tb-ctr-")));
@@ -60,8 +69,8 @@ it("names the container after the attempt and labels it with the ids", () => {
 });
 
 it("runs disposable and locked down, with only the declared mounts at their own paths", () => {
-  const { o, sub } = setup();
-  o.forward = { port: 8080, socket: path.join(sub("sock"), "proxy.sock") };
+  const { o } = setup();
+  o.forward = { port: 8080, host: "127.0.0.1", hostPort: 9 };
   const argv = runArgv(o, "/rec/io");
   expect(argv[0]).toBe("run");
   for (const f of ["--rm", "--read-only"]) expect(argv).toContain(f);
@@ -77,12 +86,12 @@ it("runs disposable and locked down, with only the declared mounts at their own 
   expect(pairs(argv, "--entrypoint")).toEqual([o.node]);
   expect(argv.slice(-3)).toEqual([IMAGE, INIT, "/rec/io/config.json"]);
   const b = (p: string, ro: boolean) => `type=bind,source=${p},target=${p}${ro ? ",readonly" : ""}`;
-  expect(pairs(argv, "--mount").sort()).toEqual([b(INIT, true), b(PROBE_CHILD, true), b(o.read[0], true), b(path.dirname(o.forward.socket), true), b(o.write[0], false), b("/rec/io", false)].sort());
+  expect(pairs(argv, "--mount").sort()).toEqual([b(INIT, true), b(PROBE_CHILD, true), b(o.read[0], true), b(o.write[0], false), b("/rec/io", false)].sort());
   for (const f of ["-p", "--publish", "-P", "--publish-all", "--privileged", "-e", "--env", "--env-file", "-v", "--volume", "--cap-add", "--network=host", "--ipc", "--pid"])
     expect(argv).not.toContain(f);
   expect(argv.filter((a) => a.startsWith("-"))).toEqual([
     "--rm", "--pull", "--name", "--label", "--label", "--label", "--network", "--read-only", "--cap-drop", "--security-opt", "--user",
-    "--pids-limit", "--memory", "--cpus", ...Array(6).fill("--mount"), "--workdir", "--entrypoint",
+    "--pids-limit", "--memory", "--cpus", "--interactive", ...Array(5).fill("--mount"), "--workdir", "--entrypoint",
   ]);
 });
 
@@ -116,7 +125,9 @@ it("refuses mounts of protected home paths, the docker socket, the claim, lock a
   fs.mkdirSync(path.join(sub("c"), "a,b"));
   expect(mount(path.join(sub("c"), "a,b"))).toMatch(/plain absolute/);
   expect(policyProblems({ ...o, write: [path.join(home, ".ssh")] }).join()).toMatch(/mount/);
-  expect(policyProblems({ ...o, forward: { port: 1, socket: path.join(o.claimDir, "p.sock") } }).join()).toMatch(/overlaps/);
+  for (const forward of [{ port: 1, host: "0.0.0.0", hostPort: 2 }, { port: 0, host: "127.0.0.1", hostPort: 2 }, { port: 1, host: "127.0.0.1", hostPort: 65536 }, { port: 1.5, host: "127.0.0.1", hostPort: 2 }])
+    expect(policyProblems({ ...o, forward: forward as ContainerRun["forward"] }).join()).toMatch(/forward/);
+  expect(policyProblems({ ...o, forward: { port: 8080, host: "127.0.0.1", hostPort: 65535 } })).toEqual([]);
   expect(policyProblems({ ...o, cwd: sub("elsewhere") }).join()).toMatch(/cwd/);
   expect(mount(sub("fine"))).toBe("");
   fs.mkdirSync(`${o.claimDir}-sibling`);
@@ -149,6 +160,11 @@ it("passes the task exactly its env: nothing from docker, the image or init", as
   for (const c of ["run", "rm", "ps"]) expect(read(fake, `env-${c}.log`).trim()).toBe("FAKE_DIR,HOME,PATH,PWD,SHLVL");
   fs.writeFileSync(path.join(fake, "mode.json"), JSON.stringify({ noise: true }));
   expect((await runContainer({ ...o, ids: { runId, attemptId: `noise${n}` } })).problems).toEqual(["unexpected output from the container"]);
+  // A line past the frame bound is dropped, and every frame after it is out of sequence: fail closed, nothing believed.
+  fs.writeFileSync(path.join(fake, "mode.json"), JSON.stringify({ noise: "long" }));
+  const long = await runContainer({ ...o, ids: { runId, attemptId: `long${n}` } });
+  expect(long).toMatchObject({ exit: null, teardown: { cleanup: "complete" } });
+  expect(long.problems).toEqual(expect.arrayContaining(["unexpected output from the container", "no exit report"]));
 });
 
 it("scans a /proc tree: finds a planted secret in env and argv, passes a clean tree, fails closed on what it cannot read", () => {
@@ -200,6 +216,9 @@ it("judges the scans: strict root, reviewed names below, the credential nowhere,
     "during 10: environment unreadable",
     "no after scan",
   ]);
+  // The same finding on every periodic scan is reported once.
+  const again = { ...bad[1], members: [{ pid: 1, names: [] }, { pid: 9, names: ["ANTHROPIC_API_KEY"] }] };
+  expect(scanProblems([bad[0], bad[1], bad[1], again], o).filter((p) => p.startsWith("during 9"))).toEqual(["during 9: provider-prefixed name ANTHROPIC_API_KEY"]);
   expect(scanProblems([{ scan: "before", self: 1, root: null, members: [] }, { scan: "after", self: 1, root: 7, members: [] }], o)).toEqual(["before: the scan does not see init itself", "after: the scan does not see init itself"]);
 });
 
@@ -241,6 +260,7 @@ it("tears down on a failing task and on a failing docker run", async () => {
   const s = await runContainer(b.o);
   expect(s).toMatchObject({ exit: null, docker: { code: 125 }, teardown: { cleanup: "complete" } });
   expect(s.problems).toContain("no exit report");
+  expect(read(b.o.recordDir, `${containerName(b.o.ids)}.container.err`)).toContain("fake failure");
   expect(b.calls().map((c) => c[0])).toEqual(["ps", "run", "rm", "ps"]);
   expect(fs.readdirSync(b.o.claimDir)).toEqual([]);
 });
@@ -248,7 +268,7 @@ it("tears down on a failing task and on a failing docker run", async () => {
 it("tears down on a timeout: the client is stopped and rm -f ends the container's processes", async () => {
   const { o, fake, calls } = setup();
   const t = Date.now();
-  const r = await runContainer({ ...o, argv: ["/bin/sleep", "30"], timeoutMs: 1500 });
+  const r = await runContainer({ ...o, argv: ["/bin/sleep", "30"], timeoutMs: 1500, scanMs: 60_000 }); // no scan writes: only the kill ends the client
   expect(Date.now() - t).toBeLessThan(10_000);
   expect(r).toMatchObject({ timedOut: true, exit: null, teardown: { cleanup: "complete" } });
   expect(calls().map((c) => c[0])).toEqual(["ps", "run", "rm", "ps"]);
@@ -270,19 +290,174 @@ it("reports an incomplete teardown with its leftovers and keeps the claim", asyn
   await expect(assertNoContainer(o.ids, o.claimDir, o.docker)).rejects.toMatchObject({ code: "EEXIST" });
 });
 
-it("forwards 127.0.0.1:<port> in the container to the proxy's unix socket", async () => {
-  const { o, sub } = setup();
-  const socket = path.join(sub("sock"), "proxy.sock");
+const freePort = async () => {
+  const f = net.createServer();
+  const port = await new Promise<number>((r) => f.listen(0, "127.0.0.1", () => r((f.address() as net.AddressInfo).port)));
+  await new Promise((r) => f.close(r));
+  return port;
+};
+async function loopback(onSocket: (s: net.Socket) => void) {
+  const open = new Set<net.Socket>(), server = net.createServer((s) => { open.add(s); onSocket(s); });
+  const hostPort = await new Promise<number>((r) => server.listen(0, "127.0.0.1", () => r((server.address() as net.AddressInfo).port)));
+  return { hostPort, close: () => new Promise((r) => { for (const s of open) s.destroy(); server.close(r); }) };
+}
+
+it("seals the channel: a frame opens only with its key, direction and position", () => {
+  const key = randomBytes(32), line = seal(key, "i", 3, { exit: { code: 0 } }).trimEnd();
+  expect(line).toMatch(/^[0-9a-f]{64} \{/);
+  expect(unseal(key, "i", 3, line)).toEqual({ exit: { code: 0 } });
+  const wrong: [Buffer, string, number, string][] = [
+    [randomBytes(32), "i", 3, line], [key, "h", 3, line], [key, "i", 4, line], [key, "i", 2, line],
+    [key, "i", 3, line.replace("0}}", "1}}")], [key, "i", 3, ` ${line}`], [key, "i", 3, line.replace(" ", "\t")], [key, "i", 3, "x"], [key, "i", 3, `${"0".repeat(64)} {}`], [key, "i", 3, `${"z".repeat(64)} {}`],
+  ];
+  for (const [k, d, q, l] of wrong) expect(unseal(k, d, q, l)).toBeNull();
+});
+
+it("tunnels 127.0.0.1:<port> in the container to the host's loopback port over the container's stdio", async () => {
+  const { o, fake } = setup();
   const seen: string[] = [];
-  const server = net.createServer((s) => s.on("data", (d) => { seen.push(String(d)); s.end(`pong:${d}`); }));
-  await new Promise<void>((r) => server.listen(socket, r));
-  const free = net.createServer();
-  const port = await new Promise<number>((r) => free.listen(0, "127.0.0.1", () => r((free.address() as net.AddressInfo).port)));
-  await new Promise((r) => free.close(r));
+  const p = await loopback((s) => s.on("data", (d) => { seen.push(String(d)); s.end(`pong:${d}`); }));
+  const port = await freePort();
   try {
-    const r = await runContainer({ ...o, forward: { port, socket }, argv: node(`const s = require("net").connect(${port}, "127.0.0.1", () => s.write("ping")); s.on("data", (d) => process.stdout.write(String(d)));`) });
+    const r = await runContainer({ ...o, forward: { port, host: "127.0.0.1", hostPort: p.hostPort }, argv: node(`const s = require("net").connect(${port}, "127.0.0.1", () => s.write("ping")); s.on("data", (d) => process.stdout.write(String(d)));`) });
     expect(fs.readFileSync(r.stdout, "utf8")).toBe("pong:ping");
     expect(seen).toEqual(["ping"]);
     expect(r.problems).toEqual([]);
-  } finally { server.close(); }
+    expect(read(fake, "calls.log")).toContain('"--interactive"');
+    // The record holds the reports only, no tunnelled byte: a request carries the proxy token.
+    const record = read(o.recordDir, `${containerName(o.ids)}.container.out`);
+    expect(record).toContain('"exit"');
+    expect(record).not.toMatch(/"t":|cGluZw|ping/);
+  } finally { await p.close(); }
+});
+
+it("carries a payload larger than a frame both ways, and refuses connections past the bound", async () => {
+  const { o } = setup();
+  const p = await loopback((s) => s.on("data", (d) => s.write(d)));
+  const port = await freePort();
+  const js = `const net = require("net"), big = Buffer.alloc(1 << 20, 7);
+let got = 0; const s = net.connect(${port}, "127.0.0.1", () => s.write(big));
+s.on("data", (d) => { got += d.length; if (got === big.length) many(); });
+function many() {
+  let replied = 0, refused = 0;
+  for (let i = 0; i < 17; i++) { const c = net.connect(${port}, "127.0.0.1", () => c.write("x")); c.on("data", () => replied++).on("close", () => { if (!c.bytesRead) refused++; }).on("error", () => {}); }
+  setTimeout(() => { process.stdout.write(JSON.stringify({ got, replied, refused })); process.exit(0); }, 1500);
+}`;
+  try {
+    const r = await runContainer({ ...o, forward: { port, host: "127.0.0.1", hostPort: p.hostPort }, argv: node(js) });
+    // The big connection stays open, so 15 more fit under the bound of 16; the other 2 are closed unanswered.
+    expect(JSON.parse(fs.readFileSync(r.stdout, "utf8"))).toEqual({ got: 1 << 20, replied: 15, refused: 2 });
+    expect(r.problems).toEqual([]);
+  } finally { await p.close(); }
+});
+
+it("closes every tunnelled connection on a timeout", async () => {
+  const { o } = setup();
+  const closed: string[] = [];
+  const p = await loopback((s) => { s.write("hi"); s.on("close", () => closed.push("closed")); });
+  const port = await freePort();
+  try {
+    const r = await runContainer({ ...o, timeoutMs: 1500, forward: { port, host: "127.0.0.1", hostPort: p.hostPort }, argv: node(`require("net").connect(${port}, "127.0.0.1").on("data", (d) => process.stdout.write(String(d))); setTimeout(() => {}, 30000);`) });
+    expect(r).toMatchObject({ timedOut: true, teardown: { cleanup: "complete" } });
+    expect(fs.readFileSync(r.stdout, "utf8")).toBe("hi");
+    await new Promise((res) => setTimeout(res, 100));
+    expect(closed).toEqual(["closed"]);
+  } finally { await p.close(); }
+});
+
+it("init refuses input that is not the host's next frame and says so in a sealed frame", async () => {
+  const dir = path.join(root, `init${++n}`), proc = path.join(dir, "proc");
+  fs.mkdirSync(proc, { recursive: true });
+  const config = path.join(dir, "config.json");
+  fs.writeFileSync(config, JSON.stringify({
+    argv: node("setTimeout(() => {}, 300)"), env: { PATH: "/usr/bin" }, cwd: dir, credential: credentialCheck(SECRET), scanMs: 1000,
+    channel: { maxLine: 1 << 20, chunk: 1 << 16, maxConns: 16, maxBuffered: 1 << 22 }, out: { stdout: path.join(dir, "o"), stderr: path.join(dir, "e") },
+  }));
+  const key = randomBytes(32), child = spawn(process.execPath, [INIT, config, proc], { stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stdin.write(`${key.toString("hex")}\n`);
+  child.stdin.write(seal(key, "h", 5, { t: "c", c: 0 })); // sealed, but for another position: a replay
+  await new Promise((r) => child.once("close", r));
+  const frames = out.trimEnd().split("\n").map((l, i) => unseal(key, "i", i, l));
+  expect(frames.every(Boolean)).toBe(true);
+  expect(frames).toContainEqual({ problem: "init: input that is not the host's" });
+  expect(frames.at(-1)).toEqual({ exit: { code: 0, signal: null } });
+  const { o } = setup({ inject: true }); // the same, through runContainer: the fake docker adds a line after the key
+  const r = await runContainer(o);
+  expect(r.exit).toEqual({ code: 0, signal: null });
+  expect(r.problems).toEqual(["init: input that is not the host's"]);
+});
+
+const tick = () => new Promise((r) => setImmediate(r));
+// A socket that takes bytes and never finishes writing them: a peer that stopped reading.
+const stuck = () => new Duplex({ read() {}, write() {} });
+
+it("channel: frames data by the chunk, bounds the connections and a peer's backlog, and stops at an over-long line", async () => {
+  const key = randomBytes(32), r = new PassThrough(), w = new PassThrough(), limits = { maxLine: 1000, chunk: 300, maxConns: 2, maxBuffered: 500 };
+  let bad = 0;
+  const frames = () => String(w.read() ?? "").split("\n").filter(Boolean);
+  let seq = 0;
+  const sent = () => frames().map((l) => unseal(key, "h", seq++, l));
+  const ch = channel(key, "h", "i", r, w, limits, { open: stuck, frame: () => {}, bad: () => bad++ });
+  r.write(seal(key, "i", 0, { t: "o", c: 7 }) + seal(key, "i", 1, { t: "o", c: 8 }) + seal(key, "i", 2, { t: "o", c: 9 }));
+  await tick();
+  expect(sent()).toEqual([{ t: "c", c: 9 }]); // the third open is past maxConns
+  r.write(seal(key, "i", 3, { t: "d", c: 7, d: Buffer.alloc(400).toString("base64") }));
+  await tick();
+  expect(sent()).toEqual([]);
+  r.write(seal(key, "i", 4, { t: "d", c: 7, d: Buffer.alloc(200).toString("base64") })); // 600 queued: past maxBuffered
+  await tick();
+  expect(sent()).toEqual([{ t: "c", c: 7 }]);
+  const s = stuck();
+  ch.add(5, s);
+  s.push(Buffer.alloc(700, 1));
+  await tick();
+  expect(sent().map((f) => Buffer.from(String(f!.d), "base64").length)).toEqual([300, 300, 100]);
+  const e = stuck();
+  ch.add(6, e);
+  e.destroy(new Error("reset")); // a reset connection is closed, not thrown
+  await tick();
+  expect(sent()).toEqual([{ t: "c", c: 6 }]);
+  r.write("x".repeat(1001));
+  r.write(`${seal(key, "i", 5, { t: "c", c: 8 })}y\n`);
+  await tick();
+  expect(bad).toBe(1); // the reading stopped at the long line: nothing after it is read
+  ch.close();
+  expect(s.destroyed).toBe(true);
+});
+
+it("channel: pauses its connections while the channel's writer is full", async () => {
+  const done: (() => void)[] = [], w = new Writable({ highWaterMark: 1, write(_c, _e, cb) { done.push(cb); } });
+  const ch = channel(randomBytes(32), "i", "h", new PassThrough(), w, { maxLine: 1000, chunk: 300, maxConns: 2, maxBuffered: 500 }, { frame: () => {}, bad: () => {} });
+  const s = stuck();
+  ch.add(0, s);
+  expect(s.isPaused()).toBe(false);
+  ch.send({ scan: "during" });
+  expect(s.isPaused()).toBe(true);
+  done.shift()!();
+  await tick();
+  expect(s.isPaused()).toBe(false);
+});
+
+it("closes the task's connection when the host's port refuses it", async () => {
+  const { o } = setup();
+  const [port, hostPort] = [await freePort(), await freePort()];
+  const r = await runContainer({ ...o, forward: { port, host: "127.0.0.1", hostPort }, argv: node(`require("net").connect(${port}, "127.0.0.1").on("close", () => process.stdout.write("closed"));`) });
+  expect(fs.readFileSync(r.stdout, "utf8")).toBe("closed");
+  expect(r.problems).toEqual([]);
+});
+
+it("init exits without starting the task when stdin does not open with a key line", async () => {
+  const dir = path.join(root, `nokey${++n}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ argv: node(`require("fs").writeFileSync(${JSON.stringify(path.join(dir, "ran"))}, "")`), env: {}, cwd: dir, credential: credentialCheck(SECRET), scanMs: 1000, channel: {}, out: { stdout: path.join(dir, "o"), stderr: path.join(dir, "e") } }));
+  const child = spawn(process.execPath, [INIT, path.join(dir, "config.json"), dir], { stdio: ["pipe", "pipe", "pipe"] });
+  let out = "", err = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (err += d));
+  child.stdin.write("z".repeat(100)); // no newline, and stdin stays open: the read is bounded
+  const code = await new Promise((r) => child.once("exit", r));
+  child.stdin.destroy();
+  expect([code, out, err, fs.existsSync(path.join(dir, "ran"))]).toEqual([125, "", '{"error":"ENOKEY"}\n', false]);
 });
