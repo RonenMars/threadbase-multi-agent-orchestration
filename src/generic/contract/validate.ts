@@ -171,7 +171,10 @@ function definitionRules(d: Definition): ContractError[] {
       t.targets?.forEach((x, j) => ref(tasks.has(x), `${at}.targets[${j}]`, "task"));
       t.onFail?.rework.forEach((x, j) => ref(tasks.has(x), `${at}.onFail.rework[${j}]`, "task"));
       if (t.role !== undefined && targets.some((x) => x?.role === t.role)) err(`${at}.role`, "verifierRole", "verifier role equals a target's role");
-      const written = new Set(targets.flatMap((x) => x?.workspaces.filter((w) => w.mode === "rw").map((w) => w.id) ?? []));
+      // §8: a check's scripts come from its cwd, so no target and no task sharing a target's role may write that worktree.
+      const roles = new Set(targets.map((x) => x?.role).filter((r) => r !== undefined));
+      const writers = d.tasks.filter((x) => targets.includes(x) || (x.role !== undefined && roles.has(x.role)));
+      const written = new Set(writers.flatMap((x) => x.workspaces.filter((w) => w.mode === "rw").map((w) => w.id)));
       const checks = t.checks ?? [];
       if (checks.length > MAX_CHECKS) err(`${at}.checks`, "maxChecks", `more than ${MAX_CHECKS} checks`);
       const seen = new Set<string>();

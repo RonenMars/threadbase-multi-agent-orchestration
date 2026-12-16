@@ -204,6 +204,25 @@ const CASES: Case[] = [
     "checkWorkspace",
     "$.tasks[2].checks[0].command.cwd.workspace",
   ],
+  [
+    "check runs in a worktree a role-less target wrote",
+    (d) => {
+      d.workspaces.source.mode = "rw";
+      d.tasks[0].workspaces[0].mode = "rw";
+      d.tasks[2].targets = ["list-items"];
+    },
+    "checkWorkspace",
+    "$.tasks[2].checks[0].command.cwd.workspace",
+  ],
+  [
+    "check runs in a worktree a task sharing a target's role wrote (§8)",
+    (d) => {
+      d.workspaces.source.mode = "rw";
+      d.tasks[3].workspaces[0].mode = "rw";
+    },
+    "checkWorkspace",
+    "$.tasks[2].checks[0].command.cwd.workspace",
+  ],
   ["definition above 256 KiB", (d) => (d.paramsSchema.description = "x".repeat(262_144)), "maxDefinitionBytes", "$"],
 ];
 
@@ -220,6 +239,12 @@ describe("workflow definition semantic checks", () => {
     d.paramsSchema.description = "";
     const pad = 262_144 - Buffer.byteLength(JSON.stringify(d));
     d.paramsSchema.description = "x".repeat(pad);
+    expect(validateWorkflowDefinition(d)).toEqual([]);
+  });
+  it("accepts a check in a worktree only a task with no target role writes (§8)", () => {
+    const d = load("examples/workflow-definition.valid.json");
+    d.workspaces.source.mode = "rw";
+    d.tasks[0].workspaces[0].mode = "rw";
     expect(validateWorkflowDefinition(d)).toEqual([]);
   });
   it("skips semantic checks when the schema refuses", () => {
