@@ -86,10 +86,11 @@ export function gitCommand(t: TaskWorktree, args: string[]): string[] {
 
 /**
  * The one entry point for engine git on a task worktree. Runs only when no process of the attempt `ids` is alive (checked,
- * not trusted), the worktree passes checkWorktree, and then inside the engine profile.
+ * not trusted), no launch of it holds its claim in claimDir (the host claim folder), the worktree passes checkWorktree,
+ * and then inside the engine profile.
  */
-export async function engineGit(t: TaskWorktree, args: string[], ids: AttemptIds) {
-  try { await assertNoProcess(ids); } catch (e) { throw new GitRefused(`refused ${t.worktree}: the task's process tree may still be running (${(e as Error).message})`); }
+export async function engineGit(t: TaskWorktree, args: string[], ids: AttemptIds, claimDir: string) {
+  try { await assertNoProcess(ids, claimDir); } catch (e) { throw new GitRefused(`refused ${t.worktree}: the task's process tree may still be running (${(e as Error).message})`); }
   checkWorktree(t);
   return spawnSync("/usr/bin/sandbox-exec", ["-p", engineProfile(t), GIT, ...gitCommand(t, args)], { cwd: t.worktree, encoding: "utf8", timeout: 60_000, env: GIT_ENV });
 }

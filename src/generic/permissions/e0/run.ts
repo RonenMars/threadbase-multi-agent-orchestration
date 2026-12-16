@@ -107,13 +107,15 @@ function attempt(loopbackPorts: number[], extraRead: string[] = []) {
   fs.writeFileSync(profilePath, text);
   const env: Record<string, string> = { HOME: home, PATH: PATH_IN, TMPDIR: path.join(home, "tmp") };
   attempts.push({ ids, dir: engine, launch: "task" }, { ids, dir: engine, launch: "probe" });
-  return { id, ids, marker, home, staging, engine, recordDir: engine, profilePath, recordPath: recordPath(engine, ids), env, cwd: worktree };
+  return { id, ids, marker, home, staging, engine, recordDir: engine, claimDir: claims, profilePath, recordPath: recordPath(engine, ids), env, cwd: worktree };
 }
 type Attempt = ReturnType<typeof attempt>;
 const ENV_ALLOW = ["PATH", "TMPDIR"];
 
 const repo = tmp && dir("repo"), worktree = tmp && path.join(tmp, "worktree"), gitdir = tmp && path.join(repo, ".git");
 const inputs = tmp && dir("inputs"), outside = tmp && dir("outside");
+/** The host claim folder: every launch takes its claim here, and the host lock (part C) records it. */
+const claims = tmp && dir("claims");
 
 async function runOps(a: Attempt | null, ops: object[], o: { grandchild?: boolean; extra?: object } = {}): Promise<ChildReport> {
   const base = a ? a.engine : dir("engine", "control");
@@ -259,7 +261,7 @@ r=L.sysctl(m,3,b,ctypes.byref(n),None,ctypes.c_size_t(0));sys.exit(0 if r==0 and
 
   // The contract's own probe, as later items will call it.
   const c = attempt([allowed]);
-  const probe = await runProbe({ ids: c.ids, profilePath: c.profilePath, engineDir: c.engine, stagingDir: c.staging, cwd: worktree, env: c.env, envAllow: ENV_ALLOW, engineSet: [], outsideWrite: path.join(outside, "probe"), outsideRead: path.join(outside, "canary"), connect: [{ host: "127.0.0.1", port: open }] });
+  const probe = await runProbe({ ids: c.ids, profilePath: c.profilePath, engineDir: c.engine, claimDir: c.claimDir, stagingDir: c.staging, cwd: worktree, env: c.env, envAllow: ENV_ALLOW, engineSet: [], outsideWrite: path.join(outside, "probe"), outsideRead: path.join(outside, "canary"), connect: [{ host: "127.0.0.1", port: open }] });
   skip("A.contract-probe-public-address", OFF_LOOPBACK);
   observations.contractProbe = probe;
   check("A", "contract-probe", probe.passed, probe.checks);
@@ -283,7 +285,7 @@ async function partB() {
       daemon(`while(1){select(undef,undef,undef,0.02);my $p=fork;exit if $p}`), // keeps replacing itself
       "wait",
     ].join("\n");
-    const launch = { ids: a.ids, recordDir: a.recordDir, profilePath: a.profilePath, cwd: worktree, env: { ...a.env, TB_E0_MARK: a.id }, argv: ["/bin/sh", "-c", script] };
+    const launch = { ids: a.ids, recordDir: a.recordDir, claimDir: a.claimDir, profilePath: a.profilePath, cwd: worktree, env: { ...a.env, TB_E0_MARK: a.id }, argv: ["/bin/sh", "-c", script] };
     const worker = startRole("worker", launch);
     await reply(worker); await sleep(1500);
     const rec = JSON.parse(fs.readFileSync(a.recordPath, "utf8")) as TreeRecord;
@@ -368,7 +370,7 @@ async function partN() {
 async function partC() {
   const lock = path.join(dir("locks"), "simulator");
   closers.push(() => { if (fs.existsSync(lock)) execFileSync("/usr/bin/chflags", ["nouchg", lock]); });
-  createHostLock(lock);
+  createHostLock(lock, claims);
   const a = attempt([]);
   const holder = startRole("holder", { lock, tree: { ...a, argv: ["/bin/sleep", "600"] } });
   const first = await reply<{ acquired: boolean }>(holder); await reply(holder); await sleep(300);
@@ -564,7 +566,7 @@ async function partDE() {
   check("E", "bash-child-no-credential", bashNames.length > 0 && bash!.environment.credentialIn!.length === 0, "credential-length substrings of all values and arguments compared as salted hashes");
   // The same scan must find a planted credential, whole and inside a longer value.
   const a = attempt([port]);
-  const planted = await runProbe({ ids: a.ids, profilePath: a.profilePath, engineDir: a.engine, stagingDir: a.staging, cwd: worktree, env: { ...a.env, LANG: `x${credential}y` }, envAllow: [...ENV_ALLOW, "LANG"], engineSet: [], outsideWrite: path.join(outside, "p"), outsideRead: path.join(outside, "canary"), connect: [{ host: "127.0.0.1", port: open }], credential: cc });
+  const planted = await runProbe({ ids: a.ids, profilePath: a.profilePath, engineDir: a.engine, claimDir: a.claimDir, stagingDir: a.staging, cwd: worktree, env: { ...a.env, LANG: `x${credential}y` }, envAllow: [...ENV_ALLOW, "LANG"], engineSet: [], outsideWrite: path.join(outside, "p"), outsideRead: path.join(outside, "canary"), connect: [{ host: "127.0.0.1", port: open }], credential: cc });
   const d = planted.checks.find((c) => c.id === "environment")!;
   check("E", "planted-credential-found", !planted.passed && !d.passed && d.detail === "provider credential in LANG", d.detail);
   const extraName = await session({ env: { ANTHROPIC_E0_EXTRA: "x" }, during: inspect });

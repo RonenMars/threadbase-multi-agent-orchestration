@@ -97,10 +97,10 @@ export interface Launched {
  * Returns once the kernel reports the leader as a member of the attempt, or it has already exited.
  * Ids are single use. EEXIST means they belong to another launch: nothing was started, and the caller must not clean up.
  * recordDir must not be writable by the tree. claimDir is the host's one claim folder, the one its host lock names, shared
- * by every launch, probe and task alike; without it the claim goes in recordDir and excludes only launches that share it.
+ * by every launch, probe and task alike.
  */
 export async function launchConfined(o: {
-  ids: AttemptIds; recordDir: string; claimDir?: string; launch?: Launch; profilePath: string;
+  ids: AttemptIds; recordDir: string; claimDir: string; launch?: Launch; profilePath: string;
   argv: string[]; env: Record<string, string>; cwd: string;
 }): Promise<Launched> {
   const marker = attemptMarker(o.ids), launch = o.launch ?? "task", file = recordPath(o.recordDir, o.ids, launch);
@@ -108,7 +108,7 @@ export async function launchConfined(o: {
   const record: TreeRecord = { runId: o.ids.runId, attemptId: o.ids.attemptId, marker };
   // One launch per ids at a time, probe and task alike: the claim is taken before the presence check and kept while in doubt.
   assertNotLaunching(marker);
-  const claim = path.join(o.claimDir ?? o.recordDir, `${marker}.launching`);
+  const claim = path.join(o.claimDir, `${marker}.launching`);
   fs.closeSync(fs.openSync(claim, "wx", 0o600));
   launching.add(marker);
   let inDoubt = false;

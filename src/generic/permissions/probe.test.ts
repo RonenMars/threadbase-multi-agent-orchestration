@@ -14,7 +14,7 @@ const f = fixture();
 afterAll(() => f.end());
 const NODE = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 const probe = (ids: AttemptIds, profilePath: string, connect: { host: string; port: number }[]) => runProbe({
-  ids, profilePath, engineDir: f.records, stagingDir: f.work, cwd: f.work, env: { PATH: "/usr/bin:/bin" }, envAllow: ["PATH"], engineSet: [],
+  ids, profilePath, engineDir: f.records, claimDir: f.claims, stagingDir: f.work, cwd: f.work, env: { PATH: "/usr/bin:/bin" }, envAllow: ["PATH"], engineSet: [],
   outsideWrite: path.join(f.sub("outside"), "w"), outsideRead: profilePath, connect,
 });
 
@@ -34,6 +34,16 @@ it("shares ids with the task as two launches, each single use", async () => {
   expect((await cleanupTree(a.ids, f.records, 0)).complete).toBe(true);
   await f.launch(a, "/bin/sleep", "600");
   await expect(f.launch(a, "/bin/sleep", "600")).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+it("takes its launch claim in the host claim folder: refused while a launch of the ids holds it there", async () => {
+  const a = f.attempt();
+  fs.writeFileSync(a.profilePath, generateProfile({ read: [NODE, PROBE_CHILD, f.records], write: [f.work], loopbackPorts: [], marker: a.marker }));
+  fs.writeFileSync(a.claimFile, "");
+  try {
+    await expect(probe(a.ids, a.profilePath, [{ host: "127.0.0.1", port: 9 }])).rejects.toMatchObject({ code: "EEXIST" });
+    expect(fs.existsSync(recordPath(f.records, a.ids, "probe"))).toBe(false);
+  } finally { fs.rmSync(a.claimFile); }
 });
 
 // Decision 2 and contract 1.1: TMPDIR and CLAUDE_CODE_TMPDIR are engine-set for every part, TB_INPUT_* names are allowed.

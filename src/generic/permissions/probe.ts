@@ -104,6 +104,7 @@ export async function prelaunchNetwork(o: { loopbackPorts: number[]; proxyPid: n
 export async function runProbe(o: {
   ids: AttemptIds; profilePath: string;
   /** Readable but not writable by the tree: plan and record. */ engineDir: string;
+  /** The host claim folder, the one its host lock names (launchConfined). */ claimDir: string;
   /** Writable by the tree: the result. */ stagingDir: string;
   cwd: string; env: Record<string, string>; envAllow: string[]; engineSet: string[];
   outsideWrite: string; outsideRead: string; connect: { host: string; port: number }[]; credential?: CredentialCheck;
@@ -123,7 +124,7 @@ export async function runProbe(o: {
     ],
   }));
   const { exit } = await launchConfined({
-    ids: o.ids, recordDir: o.engineDir, launch: "probe",
+    ids: o.ids, recordDir: o.engineDir, claimDir: o.claimDir, launch: "probe",
     profilePath: o.profilePath, argv: [process.execPath, PROBE_CHILD, plan, out], env: o.env, cwd: o.cwd,
   });
   await exit;

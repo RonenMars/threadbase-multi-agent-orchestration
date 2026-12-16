@@ -17,7 +17,7 @@ const COMMIT = "-c user.name=t -c user.email=t@t -c commit.gpgsign=false";
 function fixture(commonConfig = "") {
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "b5-")));
   made.push(T);
-  for (const d of ["repo", "outside", "tmp"]) fs.mkdirSync(path.join(T, d));
+  for (const d of ["repo", "outside", "tmp", "claims"]) fs.mkdirSync(path.join(T, d));
   const env = { PATH: "/usr/bin:/bin", HOME: path.join(T, "tmp"), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
   const g = (...a: string[]) => spawnSync(GIT, a, { cwd: path.join(T, "repo"), env, encoding: "utf8" });
   g("init", "-q", ".");
@@ -26,7 +26,7 @@ function fixture(commonConfig = "") {
   const common = path.join(T, "repo/.git");
   fs.appendFileSync(path.join(common, "config"), commonConfig.replaceAll("$M", path.join(T, "outside/MARKER")));
   const t: TaskWorktree = { worktree: path.join(T, "wt"), commonDir: common, name: "wt" };
-  return { T, t, gd: path.join(common, "worktrees/wt"), marker: path.join(T, "outside/MARKER"), env };
+  return { T, t, gd: path.join(common, "worktrees/wt"), marker: path.join(T, "outside/MARKER"), claims: path.join(T, "claims"), env };
 }
 type F = ReturnType<typeof fixture>;
 
@@ -57,7 +57,7 @@ describe("engine git on a task worktree", () => {
     const cfg = name === "common_filter_selected_by_task" ? COMMON_FILTER : "";
     it(`${name}: refused before git runs`, async () => {
       const f = fixture(cfg); task(f, script);
-      for (const a of [["add", "-A"], ["status"], ["diff"]]) await expect(engineGit(f.t, a, ids())).rejects.toThrow(/^refused /);
+      for (const a of [["add", "-A"], ["status"], ["diff"]]) await expect(engineGit(f.t, a, ids(), f.claims)).rejects.toThrow(/^refused /);
       expect(fs.existsSync(f.marker)).toBe(false);
     });
     it(`${name}: confinement alone (refusal skipped) keeps the marker from being written`, () => {
@@ -113,7 +113,7 @@ describe("engine git on a task worktree", () => {
   });
   it("m1 end to end: diff.x.command selected by the task's .gitattributes is refused", async () => {
     const f = fixture('[diff "x"]\n\tcommand = touch $M\n'); task(f, "echo 'f diff=x' > .gitattributes && echo a > f");
-    await expect(engineGit(f.t, ["diff"], ids())).rejects.toThrow(/unsafe git config .*diff\.x\.command/);
+    await expect(engineGit(f.t, ["diff"], ids(), f.claims)).rejects.toThrow(/unsafe git config .*diff\.x\.command/);
   });
 
   // B1 audit M1, refusal layer: a gitdir whose commondir or gitdir file was changed by an earlier escape is refused
@@ -125,9 +125,9 @@ describe("engine git on a task worktree", () => {
     gitdir_dir_symlink: (f) => { fs.renameSync(f.gd, path.join(f.T, "outside/gd")); fs.symlinkSync(path.join(f.T, "outside/gd"), f.gd); },
   };
   for (const [name, change] of Object.entries(META)) it(`refuses a worktree gitdir with ${name}`, async () => {
-    const f = fixture(); await expect(engineGit(f.t, ["status"], ids())).resolves.toMatchObject({ status: 0 });
+    const f = fixture(); await expect(engineGit(f.t, ["status"], ids(), f.claims)).resolves.toMatchObject({ status: 0 });
     change(f);
-    await expect(engineGit(f.t, ["status"], ids())).rejects.toThrow(/^refused .*(commondir|gitdir)/);
+    await expect(engineGit(f.t, ["status"], ids(), f.claims)).rejects.toThrow(/^refused .*(commondir|gitdir)/);
   });
 
   // B1 audit M1, confinement layer: code running inside engine git (here a shell under the engine profile) cannot change them
@@ -190,7 +190,7 @@ describe("engine git on a task worktree", () => {
   });
   it("engine git cannot use a transport, not even to a bare repository the task made in the worktree", async () => {
     const f = fixture(); task(f, "$G init -q --bare bare");
-    const r = await engineGit(f.t, ["ls-remote", path.join(f.t.worktree, "bare")], ids());
+    const r = await engineGit(f.t, ["ls-remote", path.join(f.t.worktree, "bare")], ids(), f.claims);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/transport 'file' not allowed/);
   });
@@ -206,26 +206,35 @@ describe("engine git on a task worktree", () => {
     const p = spawn("/usr/bin/sandbox-exec", ["-p", taskProfile(f, attemptMarker(a)), "/bin/sleep", "60"], { stdio: "ignore" });
     try {
       await new Promise((r) => setTimeout(r, 500));
-      await expect(engineGit(f.t, ["status"], a)).rejects.toThrow(/still be running/);
+      await expect(engineGit(f.t, ["status"], a, f.claims)).rejects.toThrow(/still be running/);
     } finally { p.kill("SIGKILL"); }
     await new Promise((r) => p.once("exit", r));
-    await expect(engineGit(f.t, ["status"], a)).resolves.toMatchObject({ status: 0 });
+    await expect(engineGit(f.t, ["status"], a, f.claims)).resolves.toMatchObject({ status: 0 });
+  });
+
+  // A launch of the attempt in any process holds <claimDir>/<marker>.launching (launchConfined) before it has a process.
+  it("refuses while a launch claim of the attempt is in the host claim folder, and runs once it is gone", async () => {
+    const f = fixture(); const a = ids(); const claim = path.join(f.claims, `${attemptMarker(a)}.launching`);
+    fs.writeFileSync(claim, "");
+    await expect(engineGit(f.t, ["status"], a, f.claims)).rejects.toThrow(/^refused .*\.launching exists/);
+    fs.rmSync(claim);
+    await expect(engineGit(f.t, ["status"], a, f.claims)).resolves.toMatchObject({ status: 0 });
   });
 
   it("allows an uninitialized submodule (gitlink in the index, empty dir, no .git)", async () => {
     const f = fixture();
     fs.mkdirSync(path.join(f.t.worktree, "sub"));
-    expect((await engineGit(f.t, ["update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub"], ids())).status).toBe(0);
-    const r = await engineGit(f.t, ["status", "--porcelain"], ids());
+    expect((await engineGit(f.t, ["update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub"], ids(), f.claims)).status).toBe(0);
+    const r = await engineGit(f.t, ["status", "--porcelain"], ids(), f.claims);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("A  sub");
   });
 
   it("normal edits made by the task are added and reported", async () => {
     const f = fixture(); task(f, "mkdir -p d/e && echo 1 > a && cp a d/e/b && echo 2 > c && rm c");
-    const add = await engineGit(f.t, ["add", "-A"], ids());
+    const add = await engineGit(f.t, ["add", "-A"], ids(), f.claims);
     expect(add.status, add.stderr).toBe(0);
-    const st = await engineGit(f.t, ["status", "--porcelain"], ids());
+    const st = await engineGit(f.t, ["status", "--porcelain"], ids(), f.claims);
     expect(st.stdout.split("\n").filter(Boolean).sort()).toEqual(["A  a", "A  d/e/b"]);
   });
 });
