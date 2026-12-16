@@ -1,8 +1,9 @@
 // projectRunWorkflow: the generic parent (contract §3, §4, §5, §11, §13, §14). Imports only @temporalio/workflow (§3).
 import {
-  ApplicationFailure, CancellationScope, ChildWorkflowCancellationType, ParentClosePolicy, WorkflowIdReusePolicy,
+  ApplicationFailure, CancellationScope, WorkflowIdReusePolicy,
   condition, defineQuery, defineSignal, isCancellation, proxyActivities, setHandler, startChild, workflowInfo,
 } from "@temporalio/workflow";
+import { taskRunChildOptions, taskRunWorkflow, type ArtifactRef as Ref, type Leftover, type TaskRunInput, type TaskRunResult } from "./task-run";
 
 export const PROJECT_RUNS_QUEUE = "project-runs";
 /** Client start options for a run (E13 uses these): ID `run-<runId>`, REJECT_DUPLICATE, queue `project-runs`. */
@@ -10,10 +11,9 @@ export const projectRunStartOptions = (runId: string) => ({
   workflowId: `run-${runId}`, taskQueue: PROJECT_RUNS_QUEUE, workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
 });
 
-type Ref = { artifactId: string; bytes: number; [k: string]: unknown };
 type State = "pending" | "ready" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
 interface Inst { id: string; taskId: string; itemKey?: string; itemRef?: Ref; state: State; failureClass?: string; outputs?: Record<string, Ref> }
-interface Admitted { definition: any; runConfig: unknown; limits: Record<string, number>; paramRefs: Record<string, Ref> }
+interface Admitted { definition: any; runConfig: unknown; limits: Record<string, number>; paramRefs: Record<string, Ref>; workspaceShas: Record<string, string> }
 
 const MAX_PAYLOAD = 4096; // §7: no signal, query, child input or result over 4 KB
 const LOG_SIZE = 200; // bounded progress log (§13 history bounds)
@@ -41,7 +41,7 @@ const classOf = (e: unknown): string => {
 };
 const failRun = (cls: string, message: string) => ApplicationFailure.create({ type: cls, message, nonRetryable: true });
 
-export async function projectRunWorkflow(input: any): Promise<{ runId: string; status: "succeeded"; tasks: Record<string, State> }> {
+export async function projectRunWorkflow(input: any): Promise<{ runId: string; status: "succeeded"; tasks: Record<string, State>; leftovers: Leftover[] }> {
   const runId: string = input?.runId;
   const events: any[] = [];
   let seq = 0;
@@ -50,17 +50,19 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
   let def: any;
   const insts = new Map<string, Inst[]>(); // taskId → instances in item order; absent = not instantiated yet
   const budget = { ceilingMicroUsd: 0, settledMicroUsd: 0, outstandingMicroUsd: 0 };
+  const leftovers: Leftover[] = []; // §14: what children left, for status, the result and the closing event
+  const closing = () => ({ leftovers, cleanup: leftovers.length ? "incomplete" : "complete" });
 
-  const emit = (type: string, payload: object = {}, task?: object) => {
+  const emit = (type: string, payload: object = {}, task?: object, ts = new Date().toISOString()) => {
     events.push({
       contractVersion: "1.0", eventId: `${runId}:${++seq}`, seq, runId, definition: { id: def?.id, version: def?.version },
-      ts: new Date().toISOString(), type, ...(task ? { task } : {}), payload,
+      ts, type, ...(task ? { task } : {}), payload,
     });
     if (events.length > LOG_SIZE) events.shift();
   };
   const all = () => [...insts.values()].flat();
   setHandler(statusQuery, () => ({
-    runId, state: runState, ...(failure ? { failure } : {}), budget,
+    runId, state: runState, ...(failure ? { failure } : {}), budget, leftovers,
     tasks: Object.fromEntries(all().map((i) => [i.id, { state: i.state, ...(i.failureClass ? { failureClass: i.failureClass } : {}) }])),
   }));
   setHandler(progressQuery, (afterSeq = 0) => {
@@ -77,7 +79,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
   let dirty = false;
   setHandler(taskEventSignal, (e) => {
     if (!def || !CHILD_EVENTS.has(e?.type) || JSON.stringify(e).length > MAX_PAYLOAD) return;
-    emit(e.type, e.payload ?? {}, e.task);
+    emit(e.type, e.payload ?? {}, e.task, e.ts); // the child's own ts (§11)
   });
 
   // ---- admission ----
@@ -153,13 +155,10 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
     }
   };
 
-  const runChild = async (inst: Inst, childInput: any, reservation: number) => {
-    let result: any;
+  const runChild = async (inst: Inst, childInput: TaskRunInput, reservation: number) => {
+    let out: TaskRunResult;
     try {
-      result = await startChild("taskRunWorkflow", {
-        workflowId: `run-${runId}:${inst.id}:r0`, args: [childInput], taskQueue: PROJECT_RUNS_QUEUE,
-        parentClosePolicy: ParentClosePolicy.TERMINATE, cancellationType: ChildWorkflowCancellationType.WAIT_CANCELLATION_COMPLETED,
-      }).then((h) => h.result());
+      out = await startChild(taskRunWorkflow, taskRunChildOptions(childInput)).then((h) => h.result()); // the child throws only on cancellation
     } catch (e) {
       settle(reservation, null);
       if (isCancellation(e)) inst.state = "cancelled";
@@ -169,8 +168,10 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
       running--;
       dirty = true;
     }
-    settle(reservation, result?.usage?.costMicroUsd);
-    if (result?.status !== "succeeded") return setFailed(inst, result?.failure?.class ?? "internal");
+    settle(reservation, out.spentMicroUsd); // §13: all attempts' spend, not the accepted attempt's cost
+    leftovers.push(...out.leftovers);
+    const result = out.result;
+    if (result.status !== "succeeded") return setFailed(inst, result.failure?.class ?? "internal");
     // Bind only the accepted attempt's outputs (§5); planRework (E5) decides re-runs once verdicts exist.
     const outputs: Record<string, Ref> = result.outputs ?? {};
     const bytes = Object.values(outputs).reduce((n, r) => n + r.bytes, 0);
@@ -233,9 +234,10 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
           if (budget.outstandingMicroUsd > 0) return; // wait for a reservation to settle, keep start order
           return stop("budget_exceeded", `${inst.id} needs ${reservation} µUSD, over the remaining run budget`);
         }
-        const childInput = {
+        const childInput: TaskRunInput = {
           contractVersion: "1.0", runId, definitionRef: input.definition, runConfigRef: input.runConfig, taskId: t.id, taskInstanceId: inst.id,
           ...(inst.itemKey !== undefined ? { itemKey: inst.itemKey } : {}), reworkRound: 0, reservationMicroUsd: reservation, inputs: bind(t, inst),
+          workspaceShas: admitted.workspaceShas,
         };
         // ponytail: over 4 KB fails closed; a tb.payload/v1 indirection for large fan-ins is not built.
         if (JSON.stringify(childInput).length > MAX_PAYLOAD) { setFailed(inst, "limit_exceeded"); continue; }
@@ -265,7 +267,7 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
     await CancellationScope.nonCancellable(() => condition(() => running === 0 && expanding.size === 0));
     for (const i of all()) if (!DONE.includes(i.state)) i.state = "cancelled";
     runState = "cancelled";
-    emit("run_cancelled", { leftovers: [], cleanup: "complete" });
+    emit("run_cancelled", closing());
     throw e;
   }
   // Stopped early: nothing new starts; what never ran is cancelled.
@@ -273,10 +275,10 @@ export async function projectRunWorkflow(input: any): Promise<{ runId: string; s
   for (const i of all()) if (!DONE.includes(i.state)) i.state = "cancelled";
   if (failure) {
     runState = "failed";
-    emit("run_failed", { failureClass: failure.class, leftovers: [], cleanup: "complete" });
+    emit("run_failed", { failureClass: failure.class, ...closing() });
     throw failRun(failure.class, failure.message);
   }
   runState = "succeeded";
-  emit("run_succeeded", { leftovers: [], cleanup: "complete" });
-  return { runId, status: "succeeded", tasks: Object.fromEntries(all().map((i) => [i.id, i.state])) };
+  emit("run_succeeded", closing());
+  return { runId, status: "succeeded", tasks: Object.fromEntries(all().map((i) => [i.id, i.state])), leftovers };
 }

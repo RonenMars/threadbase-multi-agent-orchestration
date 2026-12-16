@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkflowExecutionAlreadyStartedError, WorkflowFailedError, type WorkflowHandle } from "@temporalio/client";
@@ -8,17 +9,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ArtifactStore } from "../artifacts/store";
 import { validateProgressEvent, validateWorkflowDefinition } from "../contract/validate";
 import { createLoadDefinitionActivities } from "../activities/load-definition";
+import { GIT, GIT_ENV } from "../git/engine-git";
 import { PROJECT_RUNS_QUEUE, projectRunStartOptions } from "./project-run";
+
+const STUB_TS = "2001-02-03T04:05:06.000Z"; // the ts the stub child puts on its signals (test-support/workflows.ts)
 
 const FIXTURES = join(__dirname, "../contract/fixtures");
 const LANDING = JSON.parse(readFileSync(join(FIXTURES, "landing-page.v1.json"), "utf8"));
-const RUN_CONFIG = JSON.parse(readFileSync(join(FIXTURES, "run-config.example.json"), "utf8"));
 const TEST_SERVER = join(tmpdir(), "temporal-test-server-sdk-typescript-1.27.0");
 
 // ---- stub child activity: commits real artifacts, records inputs and observed parallelism per run ----
-type Behave = { fail?: string; bytes?: number; cost?: number | null; content?: string };
+type Behave = { fail?: string; bytes?: number; cost?: number | null; content?: string; spent?: number; leftovers?: object[] };
 const runs: Record<string, { startInput?: any; def: any; behave: Record<string, Behave>; inputs: any[]; inFlight: number; maxInFlight: number }> = {};
 let DIR = "";
+let RUN_CONFIG: any; // its factory repo is a fixture repo whose branch main is at MAIN
+let MAIN = "";
 
 async function stubTask(input: any): Promise<any> {
   const r = runs[input.runId];
@@ -28,7 +33,9 @@ async function stubTask(input: any): Promise<any> {
   r.inFlight--;
   const b = r.behave[input.taskInstanceId] ?? r.behave[input.taskId] ?? {};
   const usage = { costMicroUsd: "cost" in b ? b.cost : 0 };
-  if (b.fail) return { status: "failed", failure: { class: b.fail, message: "stub" }, outputs: {}, usage };
+  // TaskRunResult: what all attempts spent (a null cost settles at the reservation, as the real child does) and their leftovers
+  const out = (result: object) => ({ result, spentMicroUsd: b.spent ?? usage.costMicroUsd ?? input.reservationMicroUsd, leftovers: b.leftovers ?? [] });
+  if (b.fail) return out({ status: "failed", failure: { class: b.fail, message: "stub" }, outputs: {}, usage });
   const store = new ArtifactStore(join(DIR, input.runId, "artifacts"));
   const spec = r.def.tasks.find((t: any) => t.id === input.taskId);
   const outputs: Record<string, unknown> = {};
@@ -38,7 +45,7 @@ async function stubTask(input: any): Promise<any> {
       idempotencyKey: `${input.taskInstanceId}/${name}`, outputName: name, type: o.type, mediaType: "application/json", maxBytes: 1 << 20, secrets: [],
     }).ref;
   }
-  return { status: "succeeded", outputs, usage };
+  return out({ status: "succeeded", outputs, usage });
 }
 
 // ---- definitions ----
@@ -82,6 +89,17 @@ const startedIds = (runId: string) => runs[runId].inputs.map((i) => i.taskInstan
 
 beforeAll(async () => {
   DIR = mkdtempSync(join(tmpdir(), "e2-runs-"));
+  const repo = join(DIR, "factory");
+  const git = (...a: string[]) => {
+    const r = spawnSync(GIT, ["-C", repo, ...a], { env: GIT_ENV, encoding: "utf8" });
+    if (r.status) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  mkdirSync(repo);
+  git("init", "-q", "-b", "main");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "a");
+  MAIN = git("rev-parse", "HEAD");
+  RUN_CONFIG = { ...JSON.parse(readFileSync(join(FIXTURES, "run-config.example.json"), "utf8")), repos: { factory: repo } };
   env = await TestWorkflowEnvironment.createTimeSkipping({ server: { executable: { type: "existing-path", path: TEST_SERVER } } });
   worker = await Worker.create({
     connection: env.nativeConnection, taskQueue: PROJECT_RUNS_QUEUE, workflowsPath: join(__dirname, "test-support/workflows.ts"),
@@ -113,6 +131,7 @@ describe("projectRunWorkflow", () => {
     expect(byId.b.inputs["in-a"]).toEqual(byId.c.inputs["in-a"]);
     expect(byId.d).toMatchObject({ contractVersion: "1.0", runId: "diamond", taskId: "d", reworkRound: 0 });
     expect(JSON.stringify(byId.d).length).toBeLessThanOrEqual(4096);
+    for (const i of runs.diamond.inputs) expect(i.workspaceShas).toEqual({ factory: MAIN }); // pinned once at run start
   });
 
   it("honours maxConcurrency: 1 runs one child at a time, 2 runs two", async () => {
@@ -278,6 +297,7 @@ describe("projectRunWorkflow", () => {
     expect(types[0]).toBe("run_started");
     expect(types.at(-1)).toBe("run_succeeded");
     expect(types).toContain("task_started"); // from the child's taskEvent signal
+    expect(all.events.find((e: any) => e.type === "task_started").ts).toBe(STUB_TS); // the child's ts, not the parent's
     expect(all.events.at(-1).payload).toEqual({ leftovers: [], cleanup: "complete" });
     expect(all.events.map((e: any) => e.seq)).toEqual(all.events.map((_: any, i: number) => i + 1));
     expect(all.events[2].eventId).toBe(`queries:${all.events[2].seq}`);
@@ -287,7 +307,8 @@ describe("projectRunWorkflow", () => {
   });
 
   it("cancels: cancels running children, emits run_cancelling then run_cancelled, ends Canceled", async () => {
-    const h = await start("cancel", def([task("a", []), task("hang", ["a"]), task("z", ["hang"])]));
+    const left = { kind: "process", id: "a-1", detail: "still running" };
+    const h = await start("cancel", def([task("a", []), task("hang", ["a"]), task("z", ["hang"])]), { behave: { a: { leftovers: [left] } } });
     for (let i = 0; i < 100 && (await status(h)).tasks.hang?.state !== "running"; i++) await new Promise((r) => setTimeout(r, 100));
     expect((await status(h)).tasks.hang.state).toBe("running");
     await h.signal("taskEvent", { type: "run_succeeded", payload: {} }); // not a child event type: ignored
@@ -300,8 +321,10 @@ describe("projectRunWorkflow", () => {
     const st = await status(h);
     expect(st.state).toBe("cancelled");
     expect(st.tasks).toMatchObject({ a: { state: "succeeded" }, hang: { state: "cancelled" }, z: { state: "cancelled" } });
-    const types = (await progress(h, 0)).events.map((e: any) => e.type);
+    const events = (await progress(h, 0)).events;
+    const types = events.map((e: any) => e.type);
     expect(types.slice(-2)).toEqual(["run_cancelling", "run_cancelled"]);
+    expect(events.at(-1).payload).toEqual({ leftovers: [left], cleanup: "incomplete" }); // a finished child's leftovers survive the cancel
     expect(types.filter((t: string) => t === "run_succeeded" || t === "artifact_committed")).toEqual([]);
   });
 
@@ -336,6 +359,22 @@ describe("projectRunWorkflow", () => {
     expect(await failureOf(h)).toMatchObject({ type: "limit_exceeded" });
     expect(startedIds("instances")).toEqual(["a", "b"]);
     expect((await status(h)).tasks.c.state).toBe("cancelled");
+  });
+
+  it("settles what the child spent and carries its leftovers into status, the result and the closing event", async () => {
+    const left = { kind: "worktree", id: "factory", path: "/tmp/kept", detail: "kept for inspection" };
+    const d = def([task("a", [], { budgetMicroUsd: 600 }), task("b", ["a"])], { budgetMicroUsd: 1000 });
+    const h = await start("spend", d, { behave: { a: { cost: 5, spent: 400, leftovers: [left] } } });
+    expect((await h.result()).leftovers).toEqual([left]);
+    const st = await status(h);
+    expect(st.budget).toEqual({ ceilingMicroUsd: 1000, settledMicroUsd: 400, outstandingMicroUsd: 0 }); // spentMicroUsd, not the last attempt's cost
+    expect(st.leftovers).toEqual([left]);
+    const last = (await progress(h, 0)).events.at(-1);
+    expect(last).toMatchObject({ type: "run_succeeded", payload: { leftovers: [left], cleanup: "incomplete" } });
+    expect(validateProgressEvent(last)).toEqual([]);
+    const f = await start("spend-fail", d, { behave: { a: { fail: "tool_failed", leftovers: [left] } } });
+    expect(await failureOf(f)).toMatchObject({ type: "tool_failed" });
+    expect((await progress(f, 0)).events.at(-1)).toMatchObject({ type: "run_failed", payload: { leftovers: [left], cleanup: "incomplete" } });
   });
 
   it("reserves budget per child, waits while reservations are outstanding, warns at 80%, fails budget_exceeded", async () => {

@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { ApplicationFailure } from "@temporalio/activity";
 import Ajv2020 from "ajv/dist/2020";
 import { ArtifactStore, type ArtifactRef } from "../artifacts/store";
 import { type ContractError, validateRunConfig, validateStartInput, validateWorkflowDefinition } from "../contract/validate";
+import { GIT, GIT_ENV } from "../git/engine-git";
 
 const fail = (type: string, message: string) => ApplicationFailure.create({ type, message, nonRetryable: true });
 const say = (errs: ContractError[]) => errs.map((e) => `${e.path}: ${e.message}`).join("; ");
@@ -16,7 +18,7 @@ export function createLoadDefinitionActivities({ runsDir }: { runsDir: string })
       idempotencyKey: key, outputName: key, type: "tb.payload/v1", mediaType: "application/json", maxBytes: 1 << 20, secrets: [],
     }).ref;
 
-  /** Validates the start input, reads and validates the definition and run config, and commits each param as a payload. */
+  /** Validates the start input, reads and validates the definition and run config, commits each param as a payload and pins each mounted workspace's SHA. */
   async function loadRun(input: any) {
     const inputErrs = validateStartInput(input);
     if (inputErrs.length) throw fail("invalid_definition", `start input: ${say(inputErrs)}`);
@@ -50,9 +52,18 @@ export function createLoadDefinitionActivities({ runsDir }: { runsDir: string })
       if (v > definition.limits[k]) throw fail("invalid_definition", `limits.${k} ${v} raises the definition's ${definition.limits[k]}`);
       limits[k] = v;
     }
+    // §4, §10 1.1: each mounted workspace's ref resolves once, here; every child and rework round gets these SHAs.
+    const workspaceShas: Record<string, string> = {};
+    for (const id of new Set<string>(definition.tasks.flatMap((t: any) => (t.workspaces ?? []).map((w: any) => w.id)))) {
+      const w = definition.workspaces[id], repo = runConfig.repos[w.repo];
+      const want = String(w.ref.sha ?? params[w.ref.param]);
+      const r = repo ? spawnSync(GIT, ["-C", repo, "rev-parse", "--verify", "--quiet", "--end-of-options", `${want}^{commit}`], { env: GIT_ENV, encoding: "utf8" }) : undefined;
+      if (r?.status !== 0) throw fail("config_unavailable", `workspace ${id}: ${want} resolves to no commit in repo ${w.repo}`);
+      workspaceShas[id] = r.stdout.trim();
+    }
     const paramRefs: Record<string, ArtifactRef> = {};
     for (const [k, v] of Object.entries(params)) paramRefs[k] = payload(store, `params/${k}`, v);
-    return { definition, runConfig, limits, paramRefs };
+    return { definition, runConfig, limits, paramRefs, workspaceShas };
   }
 
   /** §4 forEach: reads the items array and returns `[{itemKey, itemRef}]`; no truncation. */
