@@ -21,22 +21,22 @@ export interface TaskResult {
 }
 export interface Leftover { kind: "worktree" | "process" | "resource"; id: string; path?: string; detail?: string }
 
-/** The child's input. The parent has the parsed definition; the activity reads the rest of the task from `definitionRef`. */
+/** The child's input (refs and control values only, §7 4 KB). The child reads its TaskSpec from `definitionRef` by `taskId`. */
 export interface TaskRunInput {
+  contractVersion: "1.0";
   runId: string; definitionRef: ArtifactRef; runConfigRef: ArtifactRef;
   taskId: string; taskInstanceId: string; itemKey?: string; reworkRound: number;
   inputs: Record<string, ArtifactRef | ArtifactRef[]>;
   /** Workspace id → the 40-hex SHA its ref resolved to at run start. */
   workspaceShas: Record<string, string>;
-  /** The task's `retry` and `timeoutSec` (per attempt) from the definition. */
-  retry: { maxAttempts: number; retryOn?: string[] };
-  timeoutSec: number;
   /** This round's budget reservation (§13); 0 means the task has no budget and its cost is settled as reported. */
   reservationMicroUsd: number;
 }
+/** The TaskSpec values the child needs before its first attempt. */
+export interface TaskSpecLimits { retry: { maxAttempts: number; retryOn?: string[] }; timeoutSec: number }
 /** One attempt, as the task-execution activity receives it. */
-export interface TaskAttemptInput extends Omit<TaskRunInput, "retry" | "reservationMicroUsd"> {
-  attempt: number; retryOn?: string[]; heartbeatSec: number;
+export interface TaskAttemptInput extends Omit<TaskRunInput, "contractVersion" | "reservationMicroUsd"> {
+  attempt: number; retryOn?: string[]; heartbeatSec: number; timeoutSec: number;
   /** reservation − spent; null when the task has no budget. */
   remainingMicroUsd: number | null;
 }
@@ -44,12 +44,13 @@ export interface TaskAttemptOutput { result: TaskResult; leftovers: Leftover[] }
 /** The child's result: the accepted attempt's TaskResult, what all attempts spent (for the parent's ledger) and what they left. */
 export interface TaskRunResult { result: TaskResult; spentMicroUsd: number; leftovers: Leftover[] }
 
-/** The `taskEvent` signal payload (child → parent). The parent adds contractVersion, eventId, seq, runId and definition (§11). */
+/** The `taskEvent` signal payload (child → parent `run-<runId>`). The parent adds contractVersion, eventId, seq, runId and definition (§11). */
 export interface TaskEvent {
-  type: "task_started" | "task_retrying" | "task_succeeded" | "task_failed";
+  type: "task_started" | "artifact_committed" | "task_retrying" | "task_succeeded" | "task_failed";
   ts: string;
   task: { taskInstanceId: string; reworkRound: number; attempt: number };
-  payload: { failure?: { class: string; message: string } };
+  /** failure on task_retrying and task_failed; outputs (the attempt's committed refs) on artifact_committed. */
+  payload: { failure?: { class: string; message: string }; outputs?: Record<string, ArtifactRef> };
 }
 export const taskEvent = defineSignal<[TaskEvent]>("taskEvent");
 
@@ -69,21 +70,36 @@ export const taskRunChildOptions = (i: TaskRunInput) => ({
   parentClosePolicy: ParentClosePolicy.TERMINATE, cancellationType: ChildWorkflowCancellationType.WAIT_CANCELLATION_COMPLETED,
 });
 
-type Activities = { executeTaskAttempt(i: TaskAttemptInput): Promise<TaskAttemptOutput> };
+type Activities = {
+  loadTaskSpec(i: { definitionRef: ArtifactRef; taskId: string }): Promise<TaskSpecLimits>;
+  executeTaskAttempt(i: TaskAttemptInput): Promise<TaskAttemptOutput>;
+};
+const LOAD_TIMEOUT_SEC = 60;
 
 export async function taskRunWorkflow(i: TaskRunInput): Promise<TaskRunResult> {
-  // §13: heartbeat interval at most 60 s, heartbeatTimeout twice the interval; a tenth of the attempt timeout, at least 1 s.
-  const heartbeatSec = Math.min(60, Math.max(1, Math.floor(i.timeoutSec / 10)));
   const parent = workflowInfo().parent;
-  const emit = async (type: TaskEvent["type"], attempt: number, r?: TaskResult) => {
+  const emit = async (type: TaskEvent["type"], attempt: number, payload: TaskEvent["payload"] = {}) => {
     if (!parent) return;
-    const payload = r?.failure ? { failure: { class: r.failure.class, message: r.failure.message.slice(0, 1024) } } : {}; // §7 4 KB event limit
-    await getExternalWorkflowHandle(parent.workflowId, parent.runId).signal(taskEvent, {
+    // §3: the parent is run-<runId>; addressed by ID only, so the signal follows it to its current run.
+    await getExternalWorkflowHandle(`run-${i.runId}`).signal(taskEvent, {
       type, ts: new Date().toISOString(), task: { taskInstanceId: i.taskInstanceId, reworkRound: i.reworkRound, attempt }, payload,
     });
   };
-  const retryOn = i.retry.retryOn ?? DEFAULT_RETRYABLE;
-  const maxAttempts = Math.min(i.retry.maxAttempts, MAX_ATTEMPTS);
+  const failure = (r: TaskResult) => ({ failure: { class: r.failure!.class, message: r.failure!.message.slice(0, 1024) } }); // §7 4 KB event limit
+
+  let spec: TaskSpecLimits;
+  try {
+    const { loadTaskSpec } = proxyActivities<Activities>({ startToCloseTimeout: LOAD_TIMEOUT_SEC * 1000, retry: { maximumAttempts: 1 } });
+    spec = await loadTaskSpec({ definitionRef: i.definitionRef, taskId: i.taskId });
+  } catch (e) {
+    const r = failed(i, 1, LOAD_TIMEOUT_SEC, [], e, 0).result; // no attempt started: nothing spent, nothing to retry
+    await emit("task_failed", 1, failure(r));
+    return { result: r, spentMicroUsd: 0, leftovers: [] };
+  }
+  // §13: heartbeat interval at most 60 s, heartbeatTimeout twice the interval; a tenth of the attempt timeout, at least 1 s.
+  const heartbeatSec = Math.min(60, Math.max(1, Math.floor(spec.timeoutSec / 10)));
+  const retryOn = spec.retry.retryOn ?? DEFAULT_RETRYABLE;
+  const maxAttempts = Math.min(spec.retry.maxAttempts, MAX_ATTEMPTS);
   const leftovers: Leftover[] = [];
   let spent = 0;
   for (let attempt = 1; ; attempt++) {
@@ -93,22 +109,23 @@ export async function taskRunWorkflow(i: TaskRunInput): Promise<TaskRunResult> {
     let out: TaskAttemptOutput;
     const { executeTaskAttempt } = proxyActivities<Activities>({
       activityId: idempotencyKey(i.runId, i.taskInstanceId, i.reworkRound, attempt),
-      startToCloseTimeout: i.timeoutSec * 1000, heartbeatTimeout: 2 * heartbeatSec * 1000,
+      startToCloseTimeout: spec.timeoutSec * 1000, heartbeatTimeout: 2 * heartbeatSec * 1000,
       retry: { maximumAttempts: 1 }, cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     });
     try {
       out = await executeTaskAttempt({
         runId: i.runId, definitionRef: i.definitionRef, runConfigRef: i.runConfigRef, taskId: i.taskId, taskInstanceId: i.taskInstanceId,
-        ...(i.itemKey === undefined ? {} : { itemKey: i.itemKey }), reworkRound: i.reworkRound, attempt, inputs: i.inputs, workspaceShas: i.workspaceShas, timeoutSec: i.timeoutSec,
-        ...(i.retry.retryOn ? { retryOn: i.retry.retryOn } : {}), heartbeatSec, remainingMicroUsd: i.reservationMicroUsd > 0 ? remaining : null,
+        ...(i.itemKey === undefined ? {} : { itemKey: i.itemKey }), reworkRound: i.reworkRound, attempt, inputs: i.inputs, workspaceShas: i.workspaceShas, timeoutSec: spec.timeoutSec,
+        ...(spec.retry.retryOn ? { retryOn: spec.retry.retryOn } : {}), heartbeatSec, remainingMicroUsd: i.reservationMicroUsd > 0 ? remaining : null,
       });
     } catch (e) {
-      out = failed(i, attempt, retryOn, e, Date.now() - started);
+      out = failed(i, attempt, spec.timeoutSec, retryOn, e, Date.now() - started);
     }
     const r = out.result;
     leftovers.push(...out.leftovers);
     // §13: no result or an unknown cost settles at the attempt's full remaining reservation.
     spent += r.usage.costMicroUsd ?? remaining;
+    if (Object.keys(r.outputs).length) await emit("artifact_committed", attempt, { outputs: r.outputs }); // §11: one per attempt
     if (r.status === "succeeded") {
       await emit("task_succeeded", attempt);
       return { result: r, spentMicroUsd: spent, leftovers };
@@ -117,16 +134,16 @@ export async function taskRunWorkflow(i: TaskRunInput): Promise<TaskRunResult> {
     if (retry && i.reservationMicroUsd > 0 && spent >= i.reservationMicroUsd)
       r.failure = { class: "budget_exceeded", message: `no budget left for attempt ${attempt + 1} after ${r.failure!.class}: ${r.failure!.message}`, retryable: false };
     else if (retry) {
-      await emit("task_retrying", attempt, r);
+      await emit("task_retrying", attempt, failure(r));
       continue;
     }
-    await emit("task_failed", attempt, r);
+    await emit("task_failed", attempt, failure(r));
     return { result: r, spentMicroUsd: spent, leftovers };
   }
 }
 
 /** The attempt's failure as a TaskResult: the activity's own when it sent one, else one built from the Temporal failure. */
-function failed(i: TaskRunInput, attempt: number, retryOn: string[], e: unknown, durationMs: number): TaskAttemptOutput {
+function failed(i: TaskRunInput, attempt: number, timeoutSec: number, retryOn: string[], e: unknown, durationMs: number): TaskAttemptOutput {
   if (!(e instanceof ActivityFailure)) throw e;
   const cause = e.cause;
   let cls: string, message = cause?.message ?? e.message, leftovers: Leftover[] = [];
@@ -138,7 +155,7 @@ function failed(i: TaskRunInput, attempt: number, retryOn: string[], e: unknown,
   } else if (cause instanceof TimeoutFailure) {
     // §14: a lost worker is an interrupted attempt, retried as infrastructure; a start-to-close expiry is the attempt timeout.
     cls = cause.timeoutType === "HEARTBEAT" ? "infrastructure" : "timeout";
-    message = cls === "infrastructure" ? "the worker stopped heartbeating" : `the attempt ran past timeoutSec ${i.timeoutSec}`;
+    message = cls === "infrastructure" ? "the worker stopped heartbeating" : `the attempt ran past timeoutSec ${timeoutSec}`;
   } else throw e; // cancellation and anything else is not an attempt failure
   return {
     leftovers,

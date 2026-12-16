@@ -2,13 +2,15 @@
 // is seen, runs the mock runtime or tool.command, tears the attempt's workspaces down on every exit path, and turns a
 // failed TaskResult into an ApplicationFailure of its class (maximumAttempts is 1; taskRunWorkflow decides on retries).
 import { ApplicationFailure, Context } from "@temporalio/activity";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { AdapterFailure, result, type AttemptContext, type OutputSpec, type TaskResult } from "../adapters/attempt";
 import { runCommand, type CommandRun } from "../adapters/command";
 import { runMock } from "../adapters/mock";
 import type { ArtifactStore } from "../artifacts/store";
 import { prepareWorkspaces } from "../workspaces/workspaces";
-import type { Leftover, TaskAttemptInput, TaskAttemptOutput } from "../workflows/task-run";
+import type { ArtifactRef } from "../artifacts/store";
+import type { Leftover, TaskAttemptInput, TaskAttemptOutput, TaskSpecLimits } from "../workflows/task-run";
 
 export interface TaskExecutionDeps {
   store: ArtifactStore;
@@ -33,8 +35,17 @@ export function settle(out: TaskAttemptOutput): TaskAttemptOutput {
   throw ApplicationFailure.create({ type: f.class, message: f.message, nonRetryable: true, details: [out] });
 }
 
+/** §3 lets a runId hold dots, which attemptMarker reserves as its separator: the process-tree, host-lock and claim layers get this injective, marker-safe stand-in. The real runId stays in idempotency keys, TaskResults and workflow IDs. */
+export const markerRunId = (runId: string) => `r${createHash("sha256").update(runId).digest("hex").slice(0, 40)}`;
+
 export function createTaskExecutionActivities(d: TaskExecutionDeps) {
   return {
+    /** The TaskSpec's retry and timeoutSec; a task the definition does not have is invalid_definition. */
+    async loadTaskSpec(i: { definitionRef: ArtifactRef; taskId: string }): Promise<TaskSpecLimits> {
+      const task = (JSON.parse(d.store.read(i.definitionRef).toString("utf8")) as Def).tasks.find((t) => t.id === i.taskId);
+      if (!task) throw ApplicationFailure.create({ type: "invalid_definition", message: `the definition has no task ${i.taskId}`, nonRetryable: true });
+      return { retry: task.retry, timeoutSec: task.timeoutSec };
+    },
     async executeTaskAttempt(i: TaskAttemptInput): Promise<TaskAttemptOutput> {
       const ctx = Context.current();
       ctx.heartbeat();
@@ -65,13 +76,13 @@ type Def = {
   tasks: {
     id: string; kind: string; role?: string; adapter?: string; args?: CommandRun["args"]; outputs?: Record<string, { type: string; required: boolean }>;
     workspaces?: { id: string; mode: "ro" | "rw" }[]; permissionProfile?: string; maxOutputBytes?: number;
+    retry: TaskSpecLimits["retry"]; timeoutSec: number;
   }[];
 };
 
 async function attempt(d: TaskExecutionDeps, i: TaskAttemptInput, leftovers: Leftover[]): Promise<TaskResult> {
   const def = JSON.parse(d.store.read(i.definitionRef).toString("utf8")) as Def;
-  const task = def.tasks.find((t) => t.id === i.taskId);
-  if (!task) throw new AdapterFailure("invalid_definition", `the definition has no task ${i.taskId}`);
+  const task = def.tasks.find((t) => t.id === i.taskId)!; // loadTaskSpec refused a missing task before the first attempt
   const outputs: Record<string, OutputSpec> = {};
   for (const [name, o] of Object.entries(task.outputs ?? {})) {
     const t = def.artifactTypes[o.type];
@@ -88,7 +99,7 @@ async function attempt(d: TaskExecutionDeps, i: TaskAttemptInput, leftovers: Lef
   if (task.kind !== "tool" || task.adapter !== "tool.command" || !task.args)
     return result(c, { outputs: {}, error: new AdapterFailure("config_unavailable", `this worker runs the mock runtime and tool.command only; task ${task.id} needs another`), parts: [], usage: zeroUsage() });
 
-  const ids = { runId: i.runId, attemptId: `${i.taskInstanceId.replace(/[^A-Za-z0-9_-]/g, "_")}-r${i.reworkRound}-a${i.attempt}` };
+  const ids = { runId: markerRunId(i.runId), attemptId: `${i.taskInstanceId.replace(/[^A-Za-z0-9_-]/g, "_")}-r${i.reworkRound}-a${i.attempt}` };
   const runConfig = JSON.parse(d.store.read(i.runConfigRef).toString("utf8"));
   const mounts = (task.workspaces ?? []).map((w) => ({ id: w.id, repo: def.workspaces[w.id].repo, mode: w.mode, sha: i.workspaceShas[w.id] }));
   const ws = await prepareWorkspaces({ runConfig, taskId: task.id, ids, claimDir: d.claimDir, mounts, root: d.workspaceRoot, taskWritable: [d.attemptRoot] });

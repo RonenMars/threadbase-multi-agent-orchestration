@@ -2,7 +2,6 @@
 // skipping). Queue "fake": a scripted activity for the retry, timeout, heartbeat and budget rules. Queue "real": the
 // task-execution activity with the mock runtime and a confined tool.command.
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,13 +10,13 @@ import { Client } from "@temporalio/client";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { bundleWorkflowCode, Worker } from "@temporalio/worker";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { createTaskExecutionActivities, settle } from "../activities/task-execution";
+import { createTaskExecutionActivities, markerRunId, settle } from "../activities/task-execution";
 import { ArtifactStore } from "../artifacts/store";
 import { validateTaskResult } from "../contract/validate";
 import { GIT, GIT_ENV } from "../git/engine-git";
 import { PROBE_CHILD, runProbe } from "../permissions/probe";
 import { fixture } from "../resources/test-support";
-import { DEFAULT_RETRYABLE, type TaskAttemptInput, type TaskEvent, type TaskResult, type TaskRunInput, type TaskRunResult } from "./task-run";
+import { DEFAULT_RETRYABLE, type TaskAttemptInput, type TaskEvent, type TaskResult, type TaskRunInput, type TaskRunResult, type TaskSpecLimits } from "./task-run";
 
 const SERVER = path.join(os.tmpdir(), "temporal-test-server-sdk-typescript-1.27.0");
 const f = fixture();
@@ -42,19 +41,21 @@ const worktrees = () => g("worktree", "list", "--porcelain").split("\n").filter(
 const role = (effort: string) => ({ runtime: "mock", modelTier: "t", effort, systemPrompt: "x", tools: [], maxTurns: 1, budgetMicroUsd: 0 });
 const tool = (id: string, argv: string[]) => ({
   id, kind: "tool", adapter: "tool.command", args: { argv, cwd: { workspace: "app" }, env: ["PATH", "E3_MARK"] }, outputs: {},
-  workspaces: [{ id: "app", mode: "rw" }], permissionProfile: "tool",
+  workspaces: [{ id: "app", mode: "rw" }], permissionProfile: "tool", retry: { maxAttempts: 3 }, timeoutSec: 20,
 });
 const DEF = commit("definition", {
   contractVersion: "1.0", id: "e3", version: "1.0.0", roles: { writer: role("low"), blank: role("") },
   artifactTypes: { doc: { schema: { type: "object", required: ["a"] }, mediaType: "application/json" } }, resources: {},
-  workspaces: { app: { repo: "app", ref: { param: "sha" }, mode: "rw" } },
+  workspaces: { app: { repo: "app", ref: { param: "sha" }, mode: "rw" }, other: { repo: "nope", ref: { param: "sha" }, mode: "rw" } },
   permissionProfiles: { tool: { fs: { read: [], write: ["app"] }, network: "none", env: ["PATH", "E3_MARK"] } },
   limits: { maxConcurrency: 1, maxTaskInstances: 5, budgetMicroUsd: 0, timeoutSec: 60, maxReworkRoundsTotal: 0, maxArtifactBytes: 1 << 20 },
   tasks: [
-    { id: "write", kind: "agent", role: "writer", outputs: { doc: { type: "doc", required: true } } },
-    { id: "blank", kind: "agent", role: "blank", outputs: {} },
-    tool("bad-argv", ["echo hi"]),
-    tool("sleep", ["/bin/sh", "-c", "test \"$E3_MARK\" = 1 && sleep 3"]), // needs E3_MARK from the profile's env
+    { id: "write", kind: "agent", role: "writer", outputs: { doc: { type: "doc", required: true } }, retry: { maxAttempts: 3 }, timeoutSec: 20 },
+    { id: "blank", kind: "agent", role: "blank", outputs: {}, retry: { maxAttempts: 3 }, timeoutSec: 20 },
+    { ...tool("bad-argv", ["echo hi"]), retry: { maxAttempts: 2, retryOn: ["invalid_definition"] } },
+    { ...tool("sleep", ["/bin/sh", "-c", "test \"$E3_MARK\" = 1 && sleep 3"]), timeoutSec: 10 }, // needs E3_MARK from the profile's env
+    tool("ok", ["/bin/sh", "-c", "true"]),
+    { ...tool("norepo", ["/bin/true"]), args: { argv: ["/bin/true"], cwd: { workspace: "other" }, env: [] }, workspaces: [{ id: "other", mode: "rw" }] },
   ],
 });
 const CFG = commit("run-config", { contractVersion: "1.1", modelTiers: {}, repos: { app: repo } });
@@ -74,6 +75,7 @@ const real = createTaskExecutionActivities({
 type Step = { fail?: string; cost?: number | null; hang?: number; sleep?: number };
 const script = new Map<string, Step[]>();
 const seen = new Map<string, { input: TaskAttemptInput; activityId: string; workflowId: string }[]>();
+const specs = new Map<string, TaskSpecLimits>(); // the fake's TaskSpecs, by taskId
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const resultOf = (i: TaskAttemptInput, cls: string | undefined, cost: number | null): TaskResult => ({
   contractVersion: "1.0", runId: i.runId, definitionRef: i.definitionRef, taskInstanceId: i.taskInstanceId, ...(i.itemKey ? { itemKey: i.itemKey } : {}), reworkRound: i.reworkRound, attempt: i.attempt,
@@ -82,6 +84,7 @@ const resultOf = (i: TaskAttemptInput, cls: string | undefined, cost: number | n
   usage: { costMicroUsd: cost, inputTokens: 0, outputTokens: 0, durationMs: 1, model: "fake", effort: "fake" },
 });
 const fake = {
+  async loadTaskSpec(i: { taskId: string }) { return specs.get(i.taskId)!; },
   async executeTaskAttempt(i: TaskAttemptInput) {
     const ctx = Context.current();
     if (!seen.has(i.taskInstanceId)) seen.set(i.taskInstanceId, []);
@@ -117,13 +120,17 @@ afterAll(async () => {
   await f.end();
 }, 60_000);
 
-const runChild = async (queue: "fake" | "real", over: Partial<TaskRunInput> & { taskInstanceId: string }, steps?: Step[]) => {
+// retry and timeoutSec set the fake's TaskSpec; the real queue reads them from DEF.
+type Over = Partial<TaskRunInput> & Partial<TaskSpecLimits> & { taskInstanceId: string };
+const runChild = async (queue: "fake" | "real", { retry, timeoutSec, ...over }: Over, steps?: Step[]) => {
   if (steps) script.set(over.taskInstanceId, steps);
   const input: TaskRunInput = {
-    runId: "r1", definitionRef: DEF, runConfigRef: CFG, taskId: over.taskInstanceId.replace(/\[.*\]$/, ""), reworkRound: 0, inputs: {}, workspaceShas: { app: SHA },
-    retry: { maxAttempts: 3 }, timeoutSec: 20, reservationMicroUsd: 0, ...over,
+    contractVersion: "1.0", runId: "r1", definitionRef: DEF, runConfigRef: CFG, taskId: over.taskInstanceId.replace(/\[.*\]$/, ""), reworkRound: 0, inputs: {},
+    workspaceShas: { app: SHA }, reservationMicroUsd: 0, ...over,
   };
-  const r = await client.workflow.execute("testParent", { taskQueue: queue, workflowId: `test-${randomUUID()}`, args: [input] }) as { out: TaskRunResult; events: TaskEvent[] };
+  if (queue === "fake") specs.set(input.taskId, { retry: retry ?? { maxAttempts: 3 }, timeoutSec: timeoutSec ?? 20 });
+  // The parent's ID is run-<runId> (§3): the child signals it there.
+  const r = await client.workflow.execute("testParent", { taskQueue: queue, workflowId: `run-${input.runId}`, args: [input] }) as { out: TaskRunResult; events: TaskEvent[] };
   expect(validateTaskResult(r.out.result)).toEqual([]);
   return { ...r, types: r.events.map((e) => `${e.type}:${e.task.attempt}`), seen: seen.get(over.taskInstanceId) ?? [] };
 };
@@ -202,7 +209,19 @@ it("runs the mock runtime and returns its validated TaskResult with the committe
   const r = await runChild("real", { runId: "e3m", taskInstanceId: "write" });
   expect(r.out.result).toMatchObject({ status: "succeeded", attempt: 1, enforcement: "none", usage: { costMicroUsd: 0, model: "mock", effort: "low" } });
   expect(JSON.parse(store.read(r.out.result.outputs.doc as never).toString("utf8"))).toEqual({ a: 1 });
-  expect(r.types).toEqual(["task_started:1", "task_succeeded:1"]);
+  expect(r.types).toEqual(["task_started:1", "artifact_committed:1", "task_succeeded:1"]);
+  expect(r.events[1].payload).toEqual({ outputs: { doc: r.out.result.outputs.doc } });
+});
+
+it("runs a dotted runId (§3) end to end, mapping it to a marker-safe id only below the activity", async () => {
+  expect(markerRunId("site.v1-2026")).toMatch(/^r[0-9a-f]{40}$/);
+  expect(markerRunId("a.b")).not.toBe(markerRunId("a_b"));
+  const m = await runChild("real", { runId: "site.v1-2026", taskInstanceId: "write" });
+  expect(m.out.result).toMatchObject({ status: "succeeded", runId: "site.v1-2026" });
+  // The confined command builds an attempt marker from the run id: a raw dotted runId would be refused there.
+  const r = await runChild("real", { runId: "site.v1-2026", taskInstanceId: "ok" });
+  expect(r.out).toMatchObject({ leftovers: [], result: { status: "succeeded", runId: "site.v1-2026", enforcement: "os" } });
+  expect(worktrees()).toBe(1);
 });
 
 it("fails a TaskResult that does not match the contract as internal, without a retry", async () => {
@@ -213,14 +232,22 @@ it("fails a TaskResult that does not match the contract as internal, without a r
   expect(r.types).toEqual(["task_started:1", "task_failed:1"]);
 });
 
+it("fails a task the definition does not have as invalid_definition before any attempt", async () => {
+  const r = await runChild("real", { runId: "e3x", taskInstanceId: "ghost", reservationMicroUsd: 50 });
+  expect(r.out).toMatchObject({ spentMicroUsd: 0, leftovers: [], result: { status: "failed", attempt: 1, failure: { class: "invalid_definition", retryable: false }, usage: { costMicroUsd: null } } });
+  expect(r.types).toEqual(["task_failed:1"]);
+});
+
 it("keeps the class of an attempt failure that carries no TaskResult", async () => {
-  const r = await runChild("real", { runId: "e3x", taskInstanceId: "ghost" });
-  expect(r.out.result).toMatchObject({ status: "failed", attempt: 1, failure: { class: "invalid_definition", retryable: false }, usage: { costMicroUsd: null } });
+  // The workspace's repo is not in the run config: prepareWorkspaces refuses with config_unavailable.
+  const r = await runChild("real", { runId: "e3n", taskInstanceId: "norepo" });
+  expect(r.out).toMatchObject({ leftovers: [], result: { status: "failed", attempt: 1, failure: { class: "config_unavailable", retryable: false }, usage: { costMicroUsd: null } } });
+  expect(r.out.result.failure!.message).toMatch(/repo nope is not in the run config/);
   expect(r.types).toEqual(["task_started:1", "task_failed:1"]);
 });
 
 it("tears the workspaces down after every failed attempt", async () => {
-  const r = await runChild("real", { runId: "e3t", taskInstanceId: "bad-argv", retry: { maxAttempts: 2, retryOn: ["invalid_definition"] } });
+  const r = await runChild("real", { runId: "e3t", taskInstanceId: "bad-argv" });
   expect(r.out).toMatchObject({ leftovers: [], result: { status: "failed", attempt: 2, failure: { class: "invalid_definition" } } });
   expect(r.types).toEqual(["task_started:1", "task_retrying:1", "task_started:2", "task_failed:2"]);
   expect(worktrees()).toBe(1);
@@ -229,7 +256,7 @@ it("tears the workspaces down after every failed attempt", async () => {
 
 it("keeps a confined command alive past heartbeatTimeout by heartbeating, then tears its worktree down", async () => {
   // timeoutSec 10: heartbeat every 1 s, heartbeatTimeout 2 s; the command sleeps 3 s, and only with E3_MARK passed through.
-  const r = await runChild("real", { runId: "e3h", taskInstanceId: "sleep", timeoutSec: 10 });
+  const r = await runChild("real", { runId: "e3h", taskInstanceId: "sleep" });
   expect(r.out).toMatchObject({ leftovers: [], result: { status: "succeeded", attempt: 1, enforcement: "os" } });
   expect(worktrees()).toBe(1);
 });
