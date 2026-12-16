@@ -14,6 +14,7 @@ import { createHostLock, tryHostLock } from "../../resources/host-lock";
 import { startCredentialProxy } from "../credential-proxy";
 import { credentialCheck, credentialHits, environmentProblems, PROBE_CHILD, runProbe, type ChildReport, type CredentialCheck, type OpResult } from "../probe";
 import { generateProfile } from "../profile";
+import { runContainer } from "../../sandbox/container/container";
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? undefined : process.argv[i + 1]; };
 const REPO = path.resolve(__dirname, "../../../..");
@@ -28,8 +29,8 @@ const roles: Record<string, () => Promise<void>> = {
   // Holds the credential outside every confined tree. The credential arrives over IPC, never in argv or env.
   async proxy() {
     let proxy: Awaited<ReturnType<typeof startCredentialProxy>>;
-    process.on("message", async (m: { cmd: string; upstream: string; credential: string; token: string }) => {
-      if (m.cmd === "start") process.send!({ port: (proxy = await startCredentialProxy(m.upstream, m.credential)).port });
+    process.on("message", async (m: { cmd: string; upstream: string; credential: string; token: string; limits?: object; record?: string }) => {
+      if (m.cmd === "start") process.send!({ port: (proxy = await startCredentialProxy(m.upstream, m.credential, m.limits, m.record ? { record: m.record } : {})).port });
       if (m.cmd === "issue") process.send!({ token: proxy.issue() });
       if (m.cmd === "revoke") { proxy.revoke(m.token); process.send!({}); }
     });
@@ -610,10 +611,42 @@ async function partF() {
   check("F", "offline-start-without-cache-fails", !!none.error && !none.result && fs.readdirSync(empty).length === 0, `${none.error ?? "started"} ${none.cause ?? ""}`);
 }
 
+// The one approved paid run (REC): the Linux SDK in a container, its model traffic through the proxy in record mode.
+// Only with --only REC; never in the default parts. The key comes from DORK_ANTHROPIC_API_KEY and stays in the proxy role.
+async function partREC() {
+  const record = path.resolve(arg("record") ?? ""), sdk = arg("sdk") ?? "", image = arg("image") ?? "", credential = process.env.DORK_ANTHROPIC_API_KEY ?? "";
+  delete process.env.DORK_ANTHROPIC_API_KEY;
+  if (!arg("record") || !fs.existsSync(path.join(sdk, "@anthropic-ai/claude-agent-sdk-linux-arm64/claude")) || !/@sha256:[0-9a-f]{64}$/.test(image) || !credential) throw new Error("REC needs --record <file> --sdk <linux node_modules> --image name@sha256:<digest> and DORK_ANTHROPIC_API_KEY");
+  if (fs.existsSync(record) || record.startsWith(tmp)) throw new Error("the record file must be new and outside the task's tree");
+  secrets.push(credential);
+  const proxy = startRole("proxy"); children.push(proxy);
+  // ponytail: 3 requests and one at a time bound the spend; the CLI's --max-budget-usd is not passed by sdk-host.
+  const { port } = await ask<{ port: number }>(proxy, { cmd: "start", upstream: "https://api.anthropic.com", credential, limits: { maxRequests: 3, maxConcurrent: 1 }, record });
+  const { token } = await ask<{ token: string }>(proxy, { cmd: "issue" }); secrets.push(token);
+  const work = dir("rec", "work"), t = dir("rec", "work", "tmp"), host = path.join(__dirname, "sdk-host.mjs");
+  const cfg = { sdk: path.join(sdk, "@anthropic-ai/claude-agent-sdk/sdk.mjs"), prompt: "Reply with the single word OK.", tools: ["Bash"], allowedTools: ["Bash"], settingSources: [], strictMcpConfig: true, stripSdkEnv: true };
+  const engineSet = ["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_TMPDIR", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"];
+  const r = await runContainer({
+    ids: { runId: `rec${process.pid}`, attemptId: "a1" }, recordDir: dir("rec", "records"), claimDir: dir("rec", "claims"), cwd: work,
+    argv: ["/usr/local/bin/node", host, JSON.stringify(cfg)],
+    env: { HOME: work, PATH: "/usr/local/bin:/usr/bin:/bin", TMPDIR: t, CLAUDE_CODE_TMPDIR: t, ANTHROPIC_BASE_URL: `http://127.0.0.1:8080/t/${token}`, ANTHROPIC_API_KEY: "placeholder-not-a-key", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+    read: [sdk, host], write: [work], image, node: "/usr/local/bin/node", limits: { pids: 256, memory: "1g", cpus: "2" },
+    envAllow: ["PATH", "TMPDIR"], engineSet, credential: credentialCheck(credential), forward: { port: 8080, host: "127.0.0.1", hostPort: port }, timeoutMs: 180_000,
+  });
+  await ask(proxy, { cmd: "revoke", token });
+  const lines = fs.readFileSync(r.stdout, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return { raw: l.slice(0, 200) }; } });
+  const result = lines.find((l) => l.result)?.result, recorded = fs.existsSync(record) ? fs.readFileSync(record, "utf8").trim().split("\n").length : 0;
+  observations.rec = { exit: r.exit, docker: r.docker, timedOut: r.timedOut, init: lines.find((l) => l.init)?.init, result, errors: lines.filter((l) => l.error || l.raw).slice(0, 5), stderr: fs.readFileSync(r.stderr, "utf8").slice(-600), recorded };
+  log(JSON.stringify(observations.rec));
+  check("REC", "real-run-answers", r.exit?.code === 0 && !!result && !result.isError && /\bOK\b/.test(result.text ?? ""), result ?? "no result");
+  check("REC", "container-clean", r.problems.length === 0 && r.teardown.cleanup === "complete", { problems: r.problems, teardown: r.teardown });
+  check("REC", "recorded", recorded > 0 && !fs.readFileSync(record, "utf8").includes(credential) && !fs.readFileSync(record, "utf8").includes(token), `${recorded} requests recorded, no key or token in the file`);
+}
+
 // ---- main ----
 async function main() {
   const only = (arg("only") ?? "A,B,N,C,DE,F").split(",");
-  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, N: partN, C: partC, DE: partDE, F: partF };
+  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, N: partN, C: partC, DE: partDE, F: partF, REC: partREC };
   log(`E0 ${new Date().toISOString()} macOS ${execFileSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" }).trim()} node ${process.version} parts ${only.join(",")}${arg("break") ? ` BREAK=${arg("break")}` : ""}`);
   try {
     await setUp();
