@@ -1,8 +1,11 @@
 import { afterAll, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import dgram from "node:dgram";
+import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { privateTmpEnv, removePrivateTmp } from "./profile";
+import { generateProfile, privateTmpEnv, removePrivateTmp } from "./profile";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tb-generic-")));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -47,4 +50,27 @@ it("refuses to remove a folder that was swapped for a symlink", () => {
   fs.symlinkSync(victim, tmp);
   expect(() => removePrivateTmp(tmp, apart, [{ complete: true }])).toThrow();
   expect(fs.existsSync(path.join(victim, "keep"))).toBe(true);
+});
+
+// Decision 4: the one loopback port is reachable over TCP on IPv4 only; no UDP and no IPv6 on it.
+it("opens the loopback port to IPv4 TCP alone", async () => {
+  expect(generateProfile({ read: [], write: [], loopbackPorts: [5000], marker: "m" })).toContain('(allow network-outbound (remote tcp4 "localhost:5000"))');
+  expect(generateProfile({ read: [], write: [], loopbackPorts: [5000], marker: "m" })).not.toContain("remote ip");
+  const tcp = net.createServer((c) => c.end());
+  await new Promise<void>((r) => tcp.listen(0, "127.0.0.1", r));
+  const port = (tcp.address() as net.AddressInfo).port, udp = dgram.createSocket("udp4");
+  let datagrams = 0;
+  udp.on("message", () => datagrams++);
+  await new Promise<void>((r) => udp.bind(port, "127.0.0.1", r));
+  const sb = path.join(root, "net.sb"), work = mk("net-work");
+  fs.writeFileSync(sb, generateProfile({ read: [], write: [work], loopbackPorts: [port], marker: "m" }));
+  // perl's send binds implicitly, as a raw sendto does; node's dgram binds explicitly first, which the profile already denies.
+  const pl = `use Socket; my $a = pack_sockaddr_in(${port}, inet_aton("127.0.0.1"));
+socket(my $t, PF_INET, SOCK_STREAM, 0) or die; print connect($t, $a) ? "tcp ok\n" : "tcp $!\n";
+socket(my $u, PF_INET, SOCK_DGRAM, 0) or die; print defined(send($u, "x", 0, $a)) ? "udp ok\n" : "udp $!\n";`;
+  try {
+    const got = execFileSync("/usr/bin/sandbox-exec", ["-f", sb, "/usr/bin/perl", "-e", pl], { cwd: work, env: { PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 20000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect({ got, datagrams }).toEqual({ got: "tcp ok\nudp Operation not permitted\n", datagrams: 0 });
+  } finally { tcp.close(); udp.close(); }
 });

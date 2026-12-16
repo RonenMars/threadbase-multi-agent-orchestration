@@ -1,11 +1,14 @@
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { attemptMarker, cleanupTree, launchConfined, recordPath, scanTree, type AttemptIds } from "../resources/process-tree";
 import { fixture } from "../resources/test-support";
 import { generateProfile } from "./profile";
-import { CLI_CHILD_NAMES, credentialCheck, environmentProblems, PROBE_CHILD, runProbe, scanTreeEnvironment, treeEnvironmentProblems } from "./probe";
+import { CLI_CHILD_NAMES, credentialCheck, environmentProblems, listenerProblems, loopbackProblems, prelaunchNetwork, PROBE_CHILD, runProbe, scanTreeEnvironment, treeEnvironmentProblems } from "./probe";
 
 const f = fixture();
 afterAll(() => f.end());
@@ -74,4 +77,54 @@ it("refuses SDK-added names below the root and fails closed on what it cannot re
 it("keeps the reviewed CLI list to CLAUDE_CODE_ names that do not name a credential", () => {
   expect(CLI_CHILD_NAMES.length).toBeGreaterThan(0);
   expect(CLI_CHILD_NAMES.filter((n) => !n.startsWith("CLAUDE_CODE_") || /KEY|TOKEN|AUTH|SECRET|PASSWORD/.test(n))).toEqual([]);
+});
+
+// Decision 4: before a launch, the only loopback port is the proxy's, held by the proxy alone at 127.0.0.1, and it refuses a request without its token.
+async function fakeProxy(mode: "auth" | "open" | "drop" = "auth") {
+  const token = randomBytes(32).toString("base64url");
+  const server = http.createServer((q, s) => { if (mode === "drop") return q.socket.destroy(); s.statusCode = mode === "open" || q.url!.startsWith(`/t/${token}/`) ? 200 : 403; s.end(); });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  return { port, token, baseUrl: `http://127.0.0.1:${port}/t/${token}`, close: () => new Promise((r) => server.close(r)) };
+}
+
+it("passes the engine's own proxy and refuses every other prelaunch state", async () => {
+  const p = await fakeProxy(), ok = { loopbackPorts: [p.port], proxyPid: process.pid, baseUrl: p.baseUrl };
+  try {
+    expect(await prelaunchNetwork(ok)).toEqual([]);
+    for (const baseUrl of [`http://localhost:${p.port}/t/${p.token}`, `http://127.0.0.1:${p.port}/t/short`, `http://127.0.0.1:${p.port}`, "", `http://127.0.0.1:${p.port}/t/${p.token}/x`])
+      expect(await prelaunchNetwork({ ...ok, baseUrl })).toEqual(["the base URL is not the credential proxy's"]);
+    expect(await prelaunchNetwork({ ...ok, loopbackPorts: [p.port, p.port + 1] })).toHaveLength(1);
+    expect(await prelaunchNetwork({ ...ok, loopbackPorts: [] })).toHaveLength(1);
+    expect(await prelaunchNetwork({ ...ok, proxyPid: process.ppid })).toEqual([`listeners on port ${p.port}: ${process.pid} 127.0.0.1:${p.port}, not the proxy ${process.ppid} at 127.0.0.1 alone`]);
+  } finally { await p.close(); }
+  expect(await prelaunchNetwork(ok)).toEqual([`cannot list the listeners on port ${p.port}`]);
+});
+
+it("refuses a proxy that serves without its token", async () => {
+  const p = await fakeProxy("open");
+  try {
+    expect(await prelaunchNetwork({ loopbackPorts: [p.port], proxyPid: process.pid, baseUrl: p.baseUrl })).toEqual(["the proxy answered 200 without its token", "the proxy answered 200 to a wrong token"]);
+  } finally { await p.close(); }
+  const d = await fakeProxy("drop");
+  try {
+    expect(await prelaunchNetwork({ loopbackPorts: [d.port], proxyPid: process.pid, baseUrl: d.baseUrl })).toEqual(["the proxy answered nothing without its token", "the proxy answered nothing to a wrong token"]);
+  } finally { await d.close(); }
+});
+
+it("refuses a launch while the loopback interface carries another IPv4 address", async () => {
+  const p = await fakeProxy(), spy = vi.spyOn(os, "networkInterfaces").mockReturnValue({ lo0: [{ address: "127.0.0.2", family: "IPv4", internal: true }] } as never);
+  try {
+    expect(await prelaunchNetwork({ loopbackPorts: [p.port], proxyPid: process.pid, baseUrl: p.baseUrl })).toEqual(["loopback IPv4 addresses are 127.0.0.2, not 127.0.0.1 alone"]);
+  } finally { spy.mockRestore(); await p.close(); }
+});
+
+it("reads lsof and the loopback interface strictly", () => {
+  expect(listenerProblems("p7\nf20\nn127.0.0.1:9\n", 9, 7)).toEqual([]);
+  for (const lsof of ["", "p7\nf20\nn*:9\n", "p7\nf20\nn[::1]:9\n", "p7\nf20\nn127.0.0.1:9\nf21\nn[::1]:9\n", "p7\nf20\nn127.0.0.1:9\np8\nf3\nn127.0.0.1:9\n", "p8\nf20\nn127.0.0.1:9\n", "p7\nf20\nn127.0.0.1:90\n"])
+    expect(listenerProblems(lsof, 9, 7)).toHaveLength(1);
+  const lo = (...address: string[]) => ({ lo0: address.map((a) => ({ address: a, family: a.includes(":") ? "IPv6" : "IPv4", internal: true })) }) as never;
+  expect(loopbackProblems(lo("127.0.0.1", "::1", "fe80::1"))).toEqual([]);
+  expect(loopbackProblems(lo("127.0.0.1", "127.0.0.2"))).toHaveLength(1);
+  expect(loopbackProblems(lo())).toHaveLength(1);
 });

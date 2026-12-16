@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { attemptMarker, launchConfined, processArgs, scanTree, type AttemptIds } from "../resources/process-tree";
 import { ENGINE_TMP_NAMES } from "./profile";
@@ -55,6 +57,44 @@ export function treeEnvironmentProblems(members: TreeMember[], rootPid: number, 
 export async function scanTreeEnvironment(ids: AttemptIds, rootPid: number, o: TreeCheck): Promise<string[]> {
   const members = await Promise.all((await scanTree(attemptMarker(ids))).map(async ({ pid }) => ({ pid, ...(await processArgs(pid)) })));
   return treeEnvironmentProblems(members, rootPid, o);
+}
+
+/** Decision 4: loopback IPv4 must be 127.0.0.1 alone, so `localhost` in the profile reaches nothing but it. */
+export function loopbackProblems(ifaces = os.networkInterfaces()): string[] {
+  const v4 = Object.values(ifaces).flatMap((a) => a ?? []).filter((a) => a.internal && a.family === "IPv4").map((a) => a.address);
+  return v4.join() === "127.0.0.1" ? [] : [`loopback IPv4 addresses are ${v4.join(", ") || "none"}, not 127.0.0.1 alone`];
+}
+
+/** Decision 4, port reservation: `lsof -F pn` for the port shows one TCP listener, the proxy's, at 127.0.0.1. */
+export function listenerProblems(lsof: string, port: number, proxyPid: number): string[] {
+  const seen: string[] = [];
+  let pid = "";
+  for (const l of lsof.split("\n")) if (l[0] === "p") pid = l.slice(1); else if (l[0] === "n") seen.push(`${pid} ${l.slice(1)}`);
+  return seen.join() === `${proxyPid} 127.0.0.1:${port}` ? [] : [`listeners on port ${port}: ${seen.join(", ") || "none"}, not the proxy ${proxyPid} at 127.0.0.1 alone`];
+}
+
+/**
+ * Decision 4, before a launch: the proxy is required and is the only loopback port, held by the proxy alone at 127.0.0.1
+ * (it binds without SO_REUSEPORT, so no other socket can share that address), and it refuses requests without its token.
+ * Returns the problems; any check that cannot decide is one.
+ */
+export async function prelaunchNetwork(o: { loopbackPorts: number[]; proxyPid: number; baseUrl: string }): Promise<string[]> {
+  const m = /^http:\/\/127\.0\.0\.1:(\d+)\/t\/[A-Za-z0-9_-]{43}$/.exec(o.baseUrl);
+  if (!m) return ["the base URL is not the credential proxy's"];
+  const port = Number(m[1]);
+  if (o.loopbackPorts.join() !== String(port)) return [`loopback ports ${o.loopbackPorts.join(", ") || "none"} are not the proxy's ${port} alone`];
+  let lsof: string;
+  try {
+    lsof = execFileSync("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"], { encoding: "utf8" });
+  } catch {
+    return [`cannot list the listeners on port ${port}`]; // lsof also exits 1 when it finds none
+  }
+  const problems = [...loopbackProblems(), ...listenerProblems(lsof, port, o.proxyPid)];
+  for (const [path, what] of [["/v1/messages", "without its token"], [`/t/${randomBytes(32).toString("base64url")}/v1/messages`, "to a wrong token"]]) {
+    const status = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", body: "{}" }).then((r) => r.status, () => 0);
+    if (status !== 403) problems.push(`the proxy answered ${status || "nothing"} ${what}`);
+  }
+  return problems;
 }
 
 /**

@@ -60,7 +60,7 @@ export function generateProfile(input: ProfileInput): string {
     `(allow file-read* file-map-executable ${[...RUNTIME_READ, ...read, ...write].map((p) => `(subpath ${q(p)})`).join(" ")})`,
     '(allow file-read* file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
     ...(write.length ? [`(allow file-write* ${write.map((p) => `(subpath ${q(p)})`).join(" ")})`] : []),
-    ...input.loopbackPorts.map((port) => `(allow network-outbound (remote ip "localhost:${port}"))`),
+    ...input.loopbackPorts.map((port) => `(allow network-outbound (remote tcp4 "localhost:${port}"))`),
     // Last match wins, so these hold whatever was allowed above.
     `(deny file* ${PROTECTED_HOME.map((p) => `(subpath ${q(path.join(home, p))})`).join(" ")} (regex #"^${home.replace(/[.]/g, "\\.")}/\\.claude"))`,
     "",
