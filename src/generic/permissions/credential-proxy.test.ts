@@ -1,8 +1,12 @@
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { startCredentialProxy, type ProxyLimits } from "./credential-proxy";
+import { startCredentialProxy, type ProxyLimits, type ProxyOptions } from "./credential-proxy";
+import { allowlistDiff } from "./e0/record-allowlist";
 
 const CREDENTIAL = "synthetic-credential-for-tests-only";
 const closers: (() => void)[] = [];
@@ -10,7 +14,7 @@ afterEach(() => { for (const c of closers.splice(0)) c(); });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Seen { method?: string; url?: string; key?: unknown; headers: http.IncomingHttpHeaders; body: string; bytes: number; closed: boolean }
-async function setUp(handler: http.RequestListener, limits?: Partial<ProxyLimits>) {
+async function setUp(handler: http.RequestListener, limits?: Partial<ProxyLimits>, options?: ProxyOptions) {
   const seen: Seen[] = [];
   const stub = http.createServer((req, res) => {
     const s: Seen = { method: req.method, url: req.url, key: req.headers["x-api-key"], headers: req.headers, body: "", bytes: 0, closed: false };
@@ -21,7 +25,7 @@ async function setUp(handler: http.RequestListener, limits?: Partial<ProxyLimits
   });
   await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
   closers.push(() => { stub.close(); stub.closeAllConnections(); });
-  const proxy = await startCredentialProxy(`http://127.0.0.1:${(stub.address() as AddressInfo).port}`, CREDENTIAL, limits);
+  const proxy = await startCredentialProxy(`http://127.0.0.1:${(stub.address() as AddressInfo).port}`, CREDENTIAL, limits, options);
   closers.push(() => proxy.close());
   return { proxy, seen };
 }
@@ -219,6 +223,12 @@ describe("what a request may ask of the provider (no vendor-side egress)", () =>
     ["a source of a type that is not inline, even with inline keys only", msg([img({ type: "url", media_type: "image/png", data: "https://example.invalid/a.png" })])],
     ["a file source with inline keys only", msg([doc({ type: "file", data: "file_x" })])],
     ["messages that are not a list", JSON.stringify({ messages: { role: "user", content: "hi" } })],
+    ["a tool type that is a list holding the allowed name", JSON.stringify({ tools: [{ type: ["custom"], name: "x", input_schema: {} }] })],
+    ["a block type that is a list holding an allowed name", msg([{ type: ["text"], text: "x" }])],
+    ["a block that is not an object", msg(["hi"])],
+    ["content that is neither a string nor a list", msg(5)],
+    ["a tool that is not an object", JSON.stringify({ tools: [null] })],
+    ["an image whose source is not an object", msg([img("https://example.invalid/a.png" as unknown as object)])],
   ];
   it.each(refused)("refuses %s with 400 and sends nothing upstream", async (_name, body) => {
     const { proxy, seen } = await setUp(ok), t = proxy.issue();
@@ -233,6 +243,12 @@ describe("what a request may ask of the provider (no vendor-side egress)", () =>
     const { proxy, seen } = await setUp(ok);
     expect((await call(proxy.port, proxy.issue(), { headers: { "anthropic-beta": beta } }).done).status).toBe(400);
     expect(seen).toHaveLength(0);
+  });
+  it("refuses an anthropic-beta before reading the body, so it does not use up a request", async () => {
+    const { proxy, seen } = await setUp(ok, { maxRequests: 1 }), t = proxy.issue();
+    expect((await call(proxy.port, t, { headers: { "anthropic-beta": "x" } }).done).status).toBe(400);
+    expect((await call(proxy.port, t).done).status).toBe(200);
+    expect(seen).toHaveLength(1);
   });
   it("never forwards duplicate keys: the upstream gets the body as the proxy read it", async () => {
     const { proxy, seen } = await setUp(ok), t = proxy.issue();
@@ -285,5 +301,143 @@ describe("what a request may ask of the provider (no vendor-side egress)", () =>
     expect((await call(proxy.port, t, { route, body: msg("hi") }).done).status).toBe(200);
     expect((await call(proxy.port, t, { route, body: JSON.stringify({ model: "m", tools: [{ type: "web_fetch_20250910", name: "f" }] }) }).done).status).toBe(400);
     expect(seen.map((s) => s.url)).toEqual([route]);
+  });
+});
+
+describe("record mode", () => {
+  const scratch = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "proxy-rec-")); closers.push(() => fs.rmSync(d, { recursive: true })); return d; };
+  const records = (f: string) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const refusedByRules = JSON.stringify({ model: "m", max_tokens: 9, temperature: 0, context_management: { edits: [] }, messages: [{ role: "user", content: "hi" }] });
+  const beta = { "anthropic-beta": "context-management-2025-06-27, interleaved-thinking-2025-05-14" };
+
+  it("is off by default: a request the rules refuse is refused and nothing is recorded", async () => {
+    const { proxy, seen } = await setUp(ok);
+    const r = await call(proxy.port, proxy.issue(), { body: refusedByRules, headers: beta }).done;
+    expect(r.status).toBe(400);
+    expect((await call(proxy.port, proxy.issue(), { body: refusedByRules }).done).status).toBe(400);
+    expect(seen).toHaveLength(0);
+  });
+  it("is not switched on by the environment", async () => {
+    const d = scratch(), names = ["CREDENTIAL_PROXY_RECORD", "PROXY_RECORD", "TB_PROXY_RECORD", "RECORD", "E0_RECORD"], saved = names.map((n) => process.env[n]);
+    for (const n of names) process.env[n] = path.join(d, `${n}.jsonl`);
+    try {
+      const { proxy, seen } = await setUp(ok);
+      expect((await call(proxy.port, proxy.issue(), { body: refusedByRules, headers: beta }).done).status).toBe(400);
+      expect(seen).toHaveLength(0);
+      expect(fs.readdirSync(d)).toEqual([]);
+    } finally { names.forEach((n, i) => (saved[i] === undefined ? delete process.env[n] : (process.env[n] = saved[i]))); }
+  });
+  it.each(["https://api.anthropic.com.example.invalid", "https://example.invalid", "https://api.anthropic.com:8443", "https://api.anthropic.co"])("refuses to start with upstream %s", async (upstream) => {
+    const d = scratch();
+    await expect(startCredentialProxy(upstream, CREDENTIAL, {}, { record: path.join(d, "r.jsonl") }).then((p) => p.close())).rejects.toThrow(/record/);
+    expect(fs.readdirSync(d)).toEqual([]);
+  });
+  it("starts with upstream https://api.anthropic.com, without sending anything", async () => {
+    const p = await startCredentialProxy("https://api.anthropic.com", CREDENTIAL, {}, { record: path.join(scratch(), "r.jsonl") });
+    p.close();
+  });
+  it("forwards a request the rules refuse, still with the credential swapped in, and records why", async () => {
+    const f = path.join(scratch(), "r.jsonl");
+    const { proxy, seen } = await setUp(ok, {}, { record: f });
+    const r = await call(proxy.port, proxy.issue(), { route: "/v1/messages?beta=true", body: refusedByRules, headers: { ...beta, "anthropic-version": "2023-06-01" } }).done;
+    expect(r).toMatchObject({ status: 200, body: "fine" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ url: "/v1/messages?beta=true", key: CREDENTIAL, body: refusedByRules });
+    expect(seen[0].headers["anthropic-beta"]).toBe(beta["anthropic-beta"]);
+    const [rec] = records(f);
+    expect(rec).toMatchObject({ method: "POST", path: "/v1/messages?beta=true", proxy: "forwarded" });
+    expect(rec.headers).toEqual(expect.arrayContaining(["anthropic-beta", "anthropic-version", "content-length"]));
+    expect(rec.seen["anthropic-beta"]).toEqual(["context-management-2025-06-27", "interleaved-thinking-2025-05-14"]);
+    expect(rec.seen.top).toEqual(["context_management", "max_tokens", "messages", "model", "temperature"]);
+    expect(rec.refused).toEqual([["anthropic-beta", "context-management-2025-06-27"], ["anthropic-beta", "interleaved-thinking-2025-05-14"], ["top", "context_management"], ["top", "temperature"]]);
+  });
+  it("records a request the rules allow as not refused", async () => {
+    const f = path.join(scratch(), "r.jsonl");
+    const { proxy } = await setUp(ok, {}, { record: f });
+    expect((await call(proxy.port, proxy.issue(), { body: JSON.stringify({ model: "m", messages: [{ role: "user", content: [{ type: "text", text: "x" }] }] }) }).done).status).toBe(200);
+    expect(records(f)).toMatchObject([{ refused: [], proxy: "forwarded", seen: { top: ["messages", "model"], "block.type": ["text"] } }]);
+  });
+  it("forwards a body that is not JSON as it came, and records that", async () => {
+    const f = path.join(scratch(), "r.jsonl");
+    const { proxy, seen } = await setUp(ok, {}, { record: f });
+    expect((await call(proxy.port, proxy.issue(), { body: "x" }).done).status).toBe(200);
+    expect(seen[0].body).toBe("x");
+    expect(records(f)[0].refused).toEqual([["shape", "a body that is not JSON"]]);
+  });
+  it("still enforces token, path, method, size and request-count rules, and records only what a live token sent", async () => {
+    const f = path.join(scratch(), "r.jsonl");
+    const { proxy, seen } = await setUp(ok, { maxBodyBytes: 1000, maxRequests: 1 }, { record: f });
+    const t = proxy.issue(), gone = proxy.issue();
+    proxy.revoke(gone);
+    expect((await call(proxy.port, gone, { body: refusedByRules }).done).status).toBe(403);
+    expect((await call(proxy.port, "x".repeat(43), { body: refusedByRules }).done).status).toBe(403);
+    expect((await call(proxy.port, t, { route: "/v1/messages/batches", body: refusedByRules }).done).status).toBe(404);
+    expect((await call(proxy.port, t, { method: "GET", body: "" }).done).status).toBe(404);
+    expect((await call(proxy.port, t, { body: (q) => { q.setHeader("content-length", 1001); q.write("x"); } }).done).status).toBe(413);
+    expect((await call(proxy.port, t, { body: refusedByRules }).done).status).toBe(200);
+    expect((await call(proxy.port, t, { body: refusedByRules }).done).status).toBe(429);
+    expect(seen).toHaveLength(1);
+    expect(records(f).map((x) => [x.method, x.path, x.proxy])).toEqual([["POST", "/v1/messages/batches", 404], ["GET", "/v1/messages", 404], ["POST", "/v1/messages", 413], ["POST", "/v1/messages", "forwarded"], ["POST", "/v1/messages", 429]]);
+  });
+  it("records no credential, token, client key, authorization, cookie or message text", async () => {
+    const f = path.join(scratch(), "r.jsonl");
+    const { proxy, seen } = await setUp(ok, {}, { record: f });
+    const t = proxy.issue(), planted = ["PLANTED-client-key", "PLANTED-bearer", "PLANTED-cookie", "PLANTED-user-text", "PLANTED-system", "PLANTED-tool-input", "PLANTED-tool-result", "PLANTED-thinking", "PLANTED-metadata", "PLANTED-description", "PLANTED-data", "PLANTED-schema", "PLANTED-ua"];
+    const body = JSON.stringify({
+      model: "m", max_tokens: 9, metadata: { user_id: planted[8] }, system: [{ type: "text", text: planted[4] }], context_management: { note: planted[4] },
+      tools: [{ name: "Bash", description: planted[9], input_schema: { type: "object", properties: { [planted[11]]: { type: "string" } } } }],
+      messages: [
+        { role: "user", content: planted[3] },
+        { role: "user", content: [{ type: { note: "PLANTED-type-object" }, text: "x" }] },
+        { role: "assistant", content: [{ type: "thinking", thinking: planted[7], signature: "s" }, { type: "tool_use", id: "toolu_1", name: "Bash", input: { command: planted[5] } }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: planted[6] }, { type: "image", source: { type: "base64", media_type: "image/png", data: planted[10] } }] }] },
+      ],
+    });
+    const headers = { "x-api-key": planted[0], authorization: `Bearer ${planted[1]}`, cookie: `c=${planted[2]}`, "user-agent": planted[12], "anthropic-beta": "some-beta-2025-01-01" };
+    expect((await call(proxy.port, t, { body, headers }).done).status).toBe(200);
+    expect(seen[0].key).toBe(CREDENTIAL);
+    expect(seen[0].headers.authorization).toBeUndefined();
+    const text = fs.readFileSync(f, "utf8");
+    expect(text).toContain("x-api-key"); // the name is recorded
+    for (const secret of [CREDENTIAL, t, ...planted]) expect(text).not.toContain(secret);
+    expect(text).not.toContain("PLANTED");
+  });
+});
+
+describe("allowlist diff from a recording", () => {
+  it("lists each beta and body entry to allow with the requests that needed it, and what it does not propose", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "proxy-rec-")); closers.push(() => fs.rmSync(d, { recursive: true }));
+    const f = path.join(d, "r.jsonl");
+    const { proxy } = await setUp(ok, {}, { record: f });
+    const t = proxy.issue();
+    const send = (body: object | string, h: Record<string, string> = {}, route?: string) => call(proxy.port, t, { route, body: typeof body === "string" ? body : JSON.stringify(body), headers: h }).done;
+    await send({ model: "m", messages: [{ role: "user", content: "hi" }] }); // 1: nothing to add
+    await send({ model: "m", temperature: 0, context_management: {}, messages: [] }, { "anthropic-beta": "b-one,b-two" }, "/v1/messages?beta=true"); // 2
+    await send({ model: "m", tools: [{ type: "web_search_20250305", name: "w" }, { name: "x", input_schema: {}, defer_loading: true }], messages: [{ role: "user", content: [{ type: "server_tool_use" }, { type: "image", source: { type: "url", url: "u" } }] }] }, { "anthropic-beta": "b-one" }); // 3
+    await send({ temperature: 1, a_late: 1 }, {}, "/v1/messages/count_tokens"); // 4: first seen last, listed first
+    await send("x"); // 5
+    await call(proxy.port, t, { method: "GET", body: "", route: "/v1/models" }).done; // 6
+    expect(allowlistDiff(fs.readFileSync(f, "utf8"))).toBe([
+      "anthropic-beta values to add to BETAS:",
+      '  + "b-one"  needed by #2 POST /v1/messages?beta=true, #3 POST /v1/messages',
+      '  + "b-two"  needed by #2 POST /v1/messages?beta=true',
+      "body keys or values to allow:",
+      '  + TOP (top-level key) "a_late"  needed by #4 POST /v1/messages/count_tokens',
+      '  + TOP (top-level key) "context_management"  needed by #2 POST /v1/messages?beta=true',
+      '  + TOP (top-level key) "temperature"  needed by #2 POST /v1/messages?beta=true, #4 POST /v1/messages/count_tokens',
+      '  + TOOL (tool key) "defer_loading"  needed by #3 POST /v1/messages',
+      '  + tool type (only "custom" today) "web_search_20250305"  needed by #3 POST /v1/messages',
+      '  + BLOCKS (content block type) "server_tool_use"  needed by #3 POST /v1/messages',
+      '  + SOURCES (image or document source type) "url"  needed by #3 POST /v1/messages',
+      '  + SOURCE_KEYS (source key) "url"  needed by #3 POST /v1/messages',
+      "not proposed (structure, not an allowlist entry):",
+      '  - "a body that is not JSON"  #5 POST /v1/messages',
+      "refused by the proxy itself in record mode too (route, token and limit rules are not relaxed):",
+      "  - #6 GET /v1/models: 404",
+      "",
+    ].join("\n"));
+  });
+  it("says so when nothing needs adding", () => {
+    expect(allowlistDiff('{"method":"POST","path":"/v1/messages","headers":[],"seen":{},"refused":[],"proxy":"forwarded"}\n')).toBe("nothing to add: the current rules allow every recorded request (1)\n");
   });
 });

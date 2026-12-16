@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
@@ -21,31 +22,54 @@ const BLOCKS = new Set(["text", "image", "document", "thinking", "redacted_think
 const SOURCES = new Set(["base64", "text", "content"]);
 const SOURCE_KEYS = new Set(["type", "media_type", "data", "content"]);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const only = (o: Record<string, unknown>, keys: Set<string>) => Object.keys(o).every((k) => keys.has(k));
-function blocksOk(c: unknown): boolean {
-  if (typeof c === "string") return true;
-  return Array.isArray(c) && c.every((b) => isObj(b) && BLOCKS.has(b.type as string)
-    && (b.type !== "image" && b.type !== "document" || isObj(b.source) && SOURCES.has(b.source.type as string) && only(b.source, SOURCE_KEYS) && blocksOk(b.source.content ?? ""))
-    && (b.type !== "tool_result" || blocksOk(b.content ?? "")));
+/** What each rule allows. A `shape` entry names a structure problem and is never allowed. */
+const ALLOWED: Record<string, Set<string>> = { "anthropic-beta": BETAS, top: TOP, tool: TOOL, "tool.type": new Set(["custom"]), "block.type": BLOCKS, "source.type": SOURCES, source: SOURCE_KEYS, shape: new Set() };
+/** A type value as the rules compare it; a value that is not a string is named by its JSON type only, so none of it is recorded. */
+const typeName = (v: unknown) => (typeof v === "string" ? v : `<${v === null ? "null" : Array.isArray(v) ? "array" : typeof v}>`);
+/** Every key and type value the rules look at, by rule. Names and types only: never a value that carries content. */
+function shapeOf(b: unknown): Record<string, Set<string>> {
+  const s = Object.fromEntries(Object.keys(ALLOWED).map((k) => [k, new Set<string>()]));
+  const blocks = (c: unknown) => {
+    if (typeof c === "string") return;
+    if (!Array.isArray(c)) return void s.shape.add("content that is not a string or a list");
+    for (const x of c) {
+      if (!isObj(x)) { s.shape.add("a block that is not an object"); continue; }
+      s["block.type"].add(typeName(x.type));
+      if (x.type === "image" || x.type === "document") {
+        if (!isObj(x.source)) { s.shape.add("a source that is not an object"); continue; }
+        s["source.type"].add(typeName(x.source.type));
+        for (const k of Object.keys(x.source)) s.source.add(k);
+        blocks(x.source.content ?? "");
+      }
+      if (x.type === "tool_result") blocks(x.content ?? "");
+    }
+  };
+  if (!isObj(b)) return s.shape.add("a body that is not a JSON object"), s;
+  for (const k of Object.keys(b)) s.top.add(k);
+  if (b.tools !== undefined) {
+    if (!Array.isArray(b.tools)) s.shape.add("tools that are not a list");
+    else for (const t of b.tools) if (!isObj(t)) s.shape.add("a tool that is not an object"); else { if (t.type != null) s["tool.type"].add(typeName(t.type)); for (const k of Object.keys(t)) s.tool.add(k); }
+  }
+  if (b.system !== undefined) blocks(b.system);
+  if (b.messages !== undefined) {
+    if (!Array.isArray(b.messages)) s.shape.add("messages that are not a list");
+    else for (const m of b.messages) if (isObj(m)) blocks(m.content); else s.shape.add("a message that is not an object");
+  }
+  return s;
 }
-/**
- * The body to send upstream, or null when it may not go. It is the proxy's own serialization of what it checked, so a
- * parser difference (duplicate keys, say) cannot show the provider something else; a compact JSON body comes out byte for byte.
- */
-function vetBody(raw: Buffer): string | null {
-  let b: unknown;
-  try { b = JSON.parse(raw.toString("utf8")); } catch { return null; }
-  if (!isObj(b) || !only(b, TOP)) return null;
-  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => isObj(t) && (t.type == null || t.type === "custom") && only(t, TOOL)))) return null;
-  if (b.system !== undefined && !blocksOk(b.system)) return null;
-  if (b.messages !== undefined && !(Array.isArray(b.messages) && b.messages.every((m) => isObj(m) && blocksOk(m.content)))) return null;
-  return JSON.stringify(b);
-}
+/** Each [rule, value] the rules refuse; a request may go only when there is none. */
+const breaches = (seen: Record<string, Set<string>>) => Object.entries(seen).flatMap(([rule, vals]) => [...vals].sort().filter((v) => !ALLOWED[rule].has(v)).map((v) => [rule, v]));
 
 /** The last two are per token, the others per request. */
 export interface ProxyLimits { maxBodyBytes: number; /** One request from start to end. */ totalMs: number; /** No byte to or from the upstream. */ idleMs: number; maxConcurrent: number; maxRequests: number }
 const DEFAULTS: ProxyLimits = { maxBodyBytes: 32 * 1024 * 1024, totalMs: 600_000, idleMs: 300_000, maxConcurrent: 8, maxRequests: 1000 };
 
+/**
+ * `record`: a file to append one JSON line per request a live token sends, with what the rules looked at and why they
+ * would refuse it. In record mode a request the body or anthropic-beta rules refuse is forwarded anyway, so one real
+ * run shows what the runtime needs; token, route, method and limit rules still hold. Only an explicit option turns it on.
+ */
+export interface ProxyOptions { record?: string }
 export interface CredentialProxy { port: number; issue(): string; /** Also ends what the token has open. */ revoke(token: string): void; close(): void }
 
 /**
@@ -53,10 +77,12 @@ export interface CredentialProxy { port: number; issue(): string; /** Also ends 
  * the path (`http://127.0.0.1:<port>/t/<token>`); the proxy swaps it for the credential and forwards to one upstream,
  * and only requests that end with the attempt: creating a message and counting its tokens.
  */
-export async function startCredentialProxy(upstream: string, credential: string, limits: Partial<ProxyLimits> = {}): Promise<CredentialProxy> {
+export async function startCredentialProxy(upstream: string, credential: string, limits: Partial<ProxyLimits> = {}, options: ProxyOptions = {}): Promise<CredentialProxy> {
   const lim = { ...DEFAULTS, ...limits };
   const target = new URL(upstream);
   if (target.protocol !== "https:" && !(target.protocol === "http:" && target.hostname === "127.0.0.1")) throw new Error("the upstream must be https, or http on 127.0.0.1");
+  if (options.record !== undefined && target.origin !== "https://api.anthropic.com" && target.hostname !== "127.0.0.1") throw new Error("record mode needs the upstream https://api.anthropic.com (or 127.0.0.1 in tests)");
+  const record = options.record, note = (e: object) => { if (record !== undefined) fs.appendFileSync(record, JSON.stringify(e) + "\n", { mode: 0o600 }); };
   http.validateHeaderValue("x-api-key", credential); // its error names the header, not the value
   const live = new Map<string, { used: number; open: Set<http.ServerResponse> }>(); // by token hash: a lookup by hash does not leak how much of a token matched
   const server = http.createServer((req, res) => {
@@ -64,11 +90,13 @@ export async function startCredentialProxy(upstream: string, credential: string,
     const m = /^\/t\/([A-Za-z0-9_-]{43})(\/.*)$/.exec(req.url ?? "");
     const token = m && live.get(sha(m[1]));
     if (!m || !token) return refuse(403);
-    if (req.method !== "POST" || !ROUTES.test(m[2])) return refuse(404);
-    if (token.open.size >= lim.maxConcurrent || token.used >= lim.maxRequests) return refuse(429);
-    if (Number(req.headers["content-length"]) > lim.maxBodyBytes) return refuse(413);
-    const beta = req.headers["anthropic-beta"];
-    if (beta !== undefined && !String(beta).split(",").every((v) => BETAS.has(v.trim()))) return refuse(400, "anthropic-beta is not allowed by the credential proxy");
+    const asked = { method: req.method, path: m[2], headers: Object.keys(req.headers).sort() };
+    const stop = (code: number) => { note({ ...asked, proxy: code }); refuse(code); };
+    if (req.method !== "POST" || !ROUTES.test(m[2])) return stop(404);
+    if (token.open.size >= lim.maxConcurrent || token.used >= lim.maxRequests) return stop(429);
+    if (Number(req.headers["content-length"]) > lim.maxBodyBytes) return stop(413);
+    const beta = req.headers["anthropic-beta"], betas = new Set(beta === undefined ? [] : String(beta).split(",").map((v) => v.trim()));
+    if (record === undefined && breaches({ "anthropic-beta": betas }).length) return refuse(400, "anthropic-beta is not allowed by the credential proxy");
     token.used++;
     token.open.add(res);
     let up: http.ClientRequest | undefined;
@@ -87,8 +115,15 @@ export async function startCredentialProxy(upstream: string, credential: string,
     req.on("data", (d: Buffer) => { if ((bytes += d.length) > lim.maxBodyBytes) fail(413); else chunks.push(d); });
     req.on("end", () => {
       if (res.headersSent || res.destroyed) return;
-      const body = vetBody(Buffer.concat(chunks));
-      if (body === null) return fail(400, "the request asks for something the credential proxy does not allow (only known Messages API fields, client tools and inline content)");
+      // The body sent upstream is the proxy's own serialization of what it checked, so a parser difference (duplicate
+      // keys, say) cannot show the provider something else; a compact JSON body comes out byte for byte.
+      const raw = Buffer.concat(chunks);
+      let parsed: unknown, body: string | Buffer;
+      try { parsed = JSON.parse(raw.toString("utf8")); body = JSON.stringify(parsed); } catch { body = raw; }
+      const seen = { ...(body === raw ? { shape: new Set(["a body that is not JSON"]) } : shapeOf(parsed)), "anthropic-beta": betas };
+      const refused = breaches(seen);
+      if (record !== undefined) note({ ...asked, seen: Object.fromEntries(Object.entries(seen).filter(([, v]) => v.size).map(([k, v]) => [k, [...v].sort()])), refused, proxy: "forwarded" });
+      else if (refused.length) return fail(400, "the request asks for something the credential proxy does not allow (only known Messages API fields, client tools and inline content)");
       const headers: http.OutgoingHttpHeaders = { host: target.host, "x-api-key": credential, "content-type": "application/json" }; // end(body) sets content-length
       for (const h of FORWARD) if (req.headers[h] !== undefined) headers[h] = req.headers[h];
       up = (target.protocol === "https:" ? https : http).request(
