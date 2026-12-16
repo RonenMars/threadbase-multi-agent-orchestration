@@ -37,6 +37,9 @@ export function settle(out: TaskAttemptOutput): TaskAttemptOutput {
 
 /** §3 lets a runId hold dots, which attemptMarker reserves as its separator: the process-tree, host-lock and claim layers get this injective, marker-safe stand-in. The real runId stays in idempotency keys, TaskResults and workflow IDs. */
 export const markerRunId = (runId: string) => `r${createHash("sha256").update(runId).digest("hex").slice(0, 40)}`;
+/** The attempt's marker-safe id: injective over taskInstanceIds (attempts of one run share claims and the process scan) and under attemptMarker's 80 chars. */
+export const attemptIdOf = (taskInstanceId: string, round: number, attempt: number) =>
+  `t${createHash("sha256").update(taskInstanceId).digest("hex").slice(0, 40)}-r${round}-a${attempt}`;
 
 export function createTaskExecutionActivities(d: TaskExecutionDeps) {
   return {
@@ -99,7 +102,7 @@ async function attempt(d: TaskExecutionDeps, i: TaskAttemptInput, leftovers: Lef
   if (task.kind !== "tool" || task.adapter !== "tool.command" || !task.args)
     return result(c, { outputs: {}, error: new AdapterFailure("config_unavailable", `this worker runs the mock runtime and tool.command only; task ${task.id} needs another`), parts: [], usage: zeroUsage() });
 
-  const ids = { runId: markerRunId(i.runId), attemptId: `${i.taskInstanceId.replace(/[^A-Za-z0-9_-]/g, "_")}-r${i.reworkRound}-a${i.attempt}` };
+  const ids = { runId: markerRunId(i.runId), attemptId: attemptIdOf(i.taskInstanceId, i.reworkRound, i.attempt) };
   const runConfig = JSON.parse(d.store.read(i.runConfigRef).toString("utf8"));
   const mounts = (task.workspaces ?? []).map((w) => ({ id: w.id, repo: def.workspaces[w.id].repo, mode: w.mode, sha: i.workspaceShas[w.id] }));
   const ws = await prepareWorkspaces({ runConfig, taskId: task.id, ids, claimDir: d.claimDir, mounts, root: d.workspaceRoot, taskWritable: [d.attemptRoot] });

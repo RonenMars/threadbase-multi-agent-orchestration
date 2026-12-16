@@ -10,11 +10,12 @@ import { Client } from "@temporalio/client";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { bundleWorkflowCode, Worker } from "@temporalio/worker";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { createTaskExecutionActivities, markerRunId, settle } from "../activities/task-execution";
+import { attemptIdOf, createTaskExecutionActivities, markerRunId, settle } from "../activities/task-execution";
 import { ArtifactStore } from "../artifacts/store";
 import { validateTaskResult } from "../contract/validate";
 import { GIT, GIT_ENV } from "../git/engine-git";
 import { PROBE_CHILD, runProbe } from "../permissions/probe";
+import { attemptMarker } from "../resources/process-tree";
 import { fixture } from "../resources/test-support";
 import { DEFAULT_RETRYABLE, type TaskAttemptInput, type TaskEvent, type TaskResult, type TaskRunInput, type TaskRunResult, type TaskSpecLimits } from "./task-run";
 
@@ -54,7 +55,8 @@ const DEF = commit("definition", {
     { id: "blank", kind: "agent", role: "blank", outputs: {}, retry: { maxAttempts: 3 }, timeoutSec: 20 },
     { ...tool("bad-argv", ["echo hi"]), retry: { maxAttempts: 2, retryOn: ["invalid_definition"] } },
     { ...tool("sleep", ["/bin/sh", "-c", "test \"$E3_MARK\" = 1 && sleep 3"]), timeoutSec: 10 }, // needs E3_MARK from the profile's env
-    tool("ok", ["/bin/sh", "-c", "true"]),
+    // HOME is <attemptRoot>/<attemptId>/home: the command checks the activity used this instance's attemptId.
+    tool("ok", ["/bin/sh", "-c", `case "$HOME" in */${attemptIdOf("ok", 0, 1)}/home) ;; *) exit 1 ;; esac`]),
     { ...tool("norepo", ["/bin/true"]), args: { argv: ["/bin/true"], cwd: { workspace: "other" }, env: [] }, workspaces: [{ id: "other", mode: "rw" }] },
   ],
 });
@@ -222,6 +224,15 @@ it("runs a dotted runId (§3) end to end, mapping it to a marker-safe id only be
   const r = await runChild("real", { runId: "site.v1-2026", taskInstanceId: "ok" });
   expect(r.out).toMatchObject({ leftovers: [], result: { status: "succeeded", runId: "site.v1-2026", enforcement: "os" } });
   expect(worktrees()).toBe(1);
+});
+
+it("gives each taskInstanceId its own marker-safe attemptId", () => {
+  // Attempts of one run share the claims and the process scan, so two taskInstanceIds must never share an attemptId.
+  expect(attemptIdOf("a.b", 0, 1)).not.toBe(attemptIdOf("a_b", 0, 1));
+  expect(attemptIdOf("translate[en]", 0, 1)).not.toBe(attemptIdOf("translate_en_", 0, 1));
+  expect(attemptIdOf("translate[en]", 2, 3)).toMatch(/^t[0-9a-f]{40}-r2-a3$/);
+  const long = attemptIdOf("x".repeat(200), 99, 3);
+  expect(() => attemptMarker({ runId: markerRunId("site.v1-2026"), attemptId: long })).not.toThrow();
 });
 
 it("fails a TaskResult that does not match the contract as internal, without a retry", async () => {
