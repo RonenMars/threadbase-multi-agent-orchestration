@@ -371,6 +371,8 @@ async function partC() {
   const lock = path.join(dir("locks"), "simulator");
   closers.push(() => { if (fs.existsSync(lock)) execFileSync("/usr/bin/chflags", ["nouchg", lock]); });
   createHostLock(lock, claims);
+  const recorded = (JSON.parse(fs.readFileSync(path.join(lock, "lock"), "utf8")) as { claims?: string }).claims;
+  check("C", "lock-records-launch-claim-folder", recorded === path.resolve(claims), `lock records ${recorded}, launches use ${path.resolve(claims)}`);
   const a = attempt([]);
   const holder = startRole("holder", { lock, tree: { ...a, argv: ["/bin/sleep", "600"] } });
   const first = await reply<{ acquired: boolean }>(holder); await reply(holder); await sleep(300);
