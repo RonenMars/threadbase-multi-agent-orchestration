@@ -66,3 +66,27 @@ export function generateProfile(input: ProfileInput): string {
     "",
   ].join("\n");
 }
+
+/** Decision 2: set by the engine alone, for every part, to the attempt's private temp folder. */
+export const ENGINE_TMP_NAMES = ["TMPDIR", "CLAUDE_CODE_TMPDIR"];
+const within = (p: string, dir: string) => p === dir || p.startsWith(dir + path.sep);
+
+// A resolved path to a real directory of this user, mode 0700, neither inside nor around the worktree or its gitdir.
+function checkPrivateTmp(tmp: string, apart: string[]): void {
+  const st = fs.lstatSync(tmp);
+  if (real(tmp) !== tmp || !st.isDirectory() || st.uid !== process.getuid!() || (st.mode & 0o777) !== 0o700) throw new Error(`not a private temp folder: ${tmp}`);
+  for (const a of apart.map(real)) if (within(tmp, a) || within(a, tmp)) throw new Error(`the temp folder ${tmp} overlaps ${a}`);
+}
+
+/** The tree's environment: `env` with both temp names set to `tmp`, whatever `env` carried, once `tmp` passes the checks. */
+export function privateTmpEnv(env: Record<string, string>, tmp: string, apart: string[]): Record<string, string> {
+  checkPrivateTmp(tmp, apart);
+  return { ...env, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp };
+}
+
+/** Removes the folder after every launch of the attempt is confirmed gone (cleanupTree results), with the same checks. */
+export function removePrivateTmp(tmp: string, apart: string[], gone: { complete: boolean }[]): void {
+  if (!gone.length || !gone.every((g) => g.complete)) throw new Error("the attempt's processes are not confirmed gone");
+  checkPrivateTmp(tmp, apart);
+  fs.rmSync(tmp, { recursive: true });
+}

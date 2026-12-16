@@ -4,7 +4,7 @@ import path from "node:path";
 import { attemptMarker, cleanupTree, recordPath, type AttemptIds } from "../resources/process-tree";
 import { fixture } from "../resources/test-support";
 import { generateProfile } from "./profile";
-import { PROBE_CHILD, runProbe } from "./probe";
+import { environmentProblems, PROBE_CHILD, runProbe } from "./probe";
 
 const f = fixture();
 afterAll(() => f.end());
@@ -30,4 +30,10 @@ it("shares ids with the task as two launches, each single use", async () => {
   expect((await cleanupTree(a.ids, f.records, 0)).complete).toBe(true);
   await f.launch(a, "/bin/sleep", "600");
   await expect(f.launch(a, "/bin/sleep", "600")).rejects.toMatchObject({ code: "EEXIST" });
+});
+
+// Decision 2 and contract 1.1: TMPDIR and CLAUDE_CODE_TMPDIR are engine-set for every part, TB_INPUT_* names are allowed.
+it("probe (d) accepts the engine-set temp names and TB_INPUT_* and nothing else new", () => {
+  expect(environmentProblems(["HOME", "PATH", "TMPDIR", "CLAUDE_CODE_TMPDIR", "TB_INPUT_BRIEF"], [], ["PATH"], [])).toEqual([]);
+  expect(environmentProblems(["TB_INPUTX", "CLAUDE_CODE_OTHER", "TMP"], [], ["PATH"], [])).toEqual(["name outside env[] TB_INPUTX", "provider-prefixed name CLAUDE_CODE_OTHER", "name outside env[] TMP"]);
 });

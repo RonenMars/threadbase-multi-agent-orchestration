@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { launchConfined, type AttemptIds } from "../resources/process-tree";
+import { ENGINE_TMP_NAMES } from "./profile";
 
 export interface OpResult { ok: boolean; errno?: string; detail?: string; names?: string[]; credentialIn?: string[] }
 export interface ChildReport { pid: number; ppid: number; results: Record<string, OpResult> }
@@ -16,11 +17,11 @@ export function credentialCheck(credential: string): CredentialCheck {
   return { salt, hash: createHash("sha256").update(salt + credential).digest("hex"), length: credential.length };
 }
 
-/** Contract §10 probe (d), read literally. `engineSet` are the names the engine itself sets for this part. */
+/** Contract §10 probe (d), read literally, with decision 2's temp names. `engineSet` are the other names the engine sets for this part. */
 export function environmentProblems(names: string[], credentialIn: string[], envAllow: string[], engineSet: string[]): string[] {
-  const known = new Set([...envAllow, ...engineSet, "HOME"]);
+  const known = new Set([...envAllow, ...engineSet, "HOME", ...ENGINE_TMP_NAMES]);
   return [
-    ...names.filter((n) => !known.has(n)).map((n) => (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(n) ? `provider-prefixed name ${n}` : `name outside env[] ${n}`)),
+    ...names.filter((n) => !known.has(n) && !n.startsWith("TB_INPUT_")).map((n) => (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(n) ? `provider-prefixed name ${n}` : `name outside env[] ${n}`)),
     ...credentialIn.map((n) => `provider credential in ${n}`),
   ];
 }
