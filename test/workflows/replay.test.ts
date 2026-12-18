@@ -70,6 +70,20 @@ describe('replay of histories recorded before the pipeline child', () => {
   });
 });
 
+describe('replay of histories recorded on flows', () => {
+  // Recorded with scripts/record-history.ts once flows existed: a run that was sent
+  // back and answered a card, a run stopped at its card, and a session given a definition.
+  for (const [name, workflowId] of [
+    ['flow-send-back', 'turn-turn-flow-send-back'],
+    ['flow-stopped', 'turn-turn-flow-stopped'],
+    ['flow-session', 'session-sess-flow-session'],
+  ]) {
+    it(`replays a ${name} history recorded on flows`, async () => {
+      await Worker.runReplayHistory({ workflowsPath }, loadHistory(`${name}-history.json`), workflowId);
+    });
+  }
+});
+
 describe('a session started on this code', () => {
   let env: TestWorkflowEnvironment;
 
