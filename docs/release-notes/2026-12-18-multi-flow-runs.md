@@ -2,7 +2,7 @@
 
 **Shipped:** 2026-12-18
 **PR:** [#43 — feat(flows): run sessions through flows defined in files](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/43)
-**Squash commit on main:** pending merge
+**Squash commit on main:** `46e4841`
 
 ## What shipped
 
