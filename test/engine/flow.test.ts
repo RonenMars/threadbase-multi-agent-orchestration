@@ -245,6 +245,15 @@ describe('runFlow: send-backs', () => {
     expect(agentInputs['dev#2'].notes).toBe('tests notes 1');
   });
 
+  it('continues at a check that approves with no agent step running, so the notes reach no step', async () => {
+    const { calls, agentInputs, result } = await run(buildFeature, {
+      start: { index: 2, outputs: { spec: 's', dev: 'd' }, notes: 'use staging' },
+    });
+    expect(calls).toEqual(['review#1', 'tests#1']);
+    expect(agentInputs).toEqual({});
+    expect(result).toMatchObject({ ending: 'finished', content: 'd', overruled: [] });
+  });
+
   it('gives the notes to the first agent step after a decision it starts at', async () => {
     const steps: Step[] = [{ kind: 'agent', id: 'spec', role: 'r' }, signOff, { kind: 'agent', id: 'design', role: 'r' }];
     const { calls, agentInputs } = await run(steps, {

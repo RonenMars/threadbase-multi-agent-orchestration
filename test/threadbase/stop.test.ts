@@ -6,6 +6,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { nanoid } from 'nanoid';
+import { runStateQuery } from '../../src/threadbase/signals';
 import { BUILD_FEATURE, busy, withSession } from './session';
 
 let env: TestWorkflowEnvironment;
@@ -199,6 +200,24 @@ describe('a stop', () => {
       await s.until(async () => (await s.turn(turnId).describe()).status.name === 'CANCELLED', 'the run to be cancelled');
 
       expect(endings(s.of(turnId))).toEqual([]);
+    });
+  });
+
+  it('is not what a session cancel is while a step runs: the step is cancelled, not failed', async () => {
+    const { agent, seen } = busy();
+    await withSession(env, { agent: { developer: agent } }, async (s) => {
+      const turnId = await s.send();
+      await s.until(() => seen.started, 'the developer to start');
+
+      await s.handle.cancel();
+      await s.until(async () => (await s.turn(turnId).describe()).status.name === 'CANCELLED', 'the run to be cancelled');
+
+      await s.until(() => seen.cancelled, 'the activity to be cancelled');
+      expect(endings(s.of(turnId))).toEqual([]);
+      // A cancelled step is no failed step: the run names no ending and no failed attempt.
+      const state = await s.turn(turnId).query(runStateQuery);
+      expect(state.ending).toBeUndefined();
+      expect(state.attempts.at(-1)).toMatchObject({ step: 'dev', status: 'running' });
     });
   });
 });

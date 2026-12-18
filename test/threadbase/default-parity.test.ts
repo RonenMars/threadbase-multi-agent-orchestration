@@ -18,7 +18,7 @@ import type { Draft, Review, Task } from '../../src/shared/types';
 
 let env: TestWorkflowEnvironment;
 const workflowsPath = path.resolve(__dirname, '../../src/workflows/index.ts');
-const [definition] = loadFlows(['weaver', 'burler'], path.resolve(__dirname, '../../flows')).flows;
+const definition = loadFlows(['weaver', 'burler'], path.resolve(__dirname, '../../flows')).flows.find((f) => f.name === 'default')!;
 
 beforeAll(async () => {
   env = await TestWorkflowEnvironment.createTimeSkipping();
