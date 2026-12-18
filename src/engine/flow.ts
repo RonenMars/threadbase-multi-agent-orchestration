@@ -1,0 +1,306 @@
+// src/engine/flow.ts
+//
+// Runs a list of steps in order, with send-backs. A step is an agent, a check
+// or a decision. A check that rejects sends the run back to an earlier agent
+// step, and the run then moves forward again through every step after it. A
+// check that has used up its send-backs asks a person "what now?".
+//
+// Like run.ts, this file names no product and does no IO of its own.
+
+import type { GateAnswer, PipelineIO, Verdict } from './pipeline';
+import { GateInbox } from './run';
+
+export type Action = 'continue' | 'continue-skip-decisions' | 'retry' | 'retry-stronger' | 'stop';
+
+export interface Option {
+  label: string;
+  action: Action;
+}
+
+/** A card put to a person. With no `onTimeout` an unanswered card stops the run. */
+export interface Ask {
+  question?: string;
+  options?: Option[];
+  timeout?: string | number;
+  onTimeout?: number;
+}
+
+export interface AgentStep {
+  kind: 'agent';
+  id: string;
+  role: string;
+}
+
+export interface CheckStep {
+  kind: 'check';
+  id: string;
+  role: string;
+  /** The agent step a reject returns to. Default: the nearest one before this step. */
+  backTo?: string;
+  /** How many times this step may send the run back, counted over the whole run. */
+  max: number;
+  /** Replaces the "what now?" card's question, options and time limit. */
+  onLimit?: Ask;
+}
+
+export interface DecisionStep extends Ask {
+  kind: 'decision';
+  id: string;
+  options: Option[];
+}
+
+export type Step = AgentStep | CheckStep | DecisionStep;
+
+export interface Output {
+  id: string;
+  content: string;
+}
+
+export interface AgentInput {
+  /** 1 on the step's first run. */
+  attempt: number;
+  /** The latest output of every earlier agent step, in step order. */
+  earlier: Output[];
+  /** This step's own latest output, when it runs again. */
+  previous?: string;
+  /** Why it runs again: a check's notes or a person's note. */
+  notes?: string;
+  stronger?: true;
+}
+
+export interface CheckInput {
+  attempt: number;
+  target: Output;
+  earlier: Output[];
+}
+
+export type FlowEvent =
+  | { kind: 'started'; step: Step; attempt: number }
+  | { kind: 'output'; step: Step; attempt: number; content: string; approved?: boolean }
+  // On a check step this is its "what now?" card.
+  | { kind: 'gate_open'; step: Step; attempt: number; gateId: string; question: string; detail?: string; options: Option[] }
+  | { kind: 'gate_closed'; step: Step; attempt: number; gateId: string; optionIndex: number; timedOut: boolean; text?: string }
+  | { kind: 'finished'; content: string; ending: 'finished' | 'stopped'; overruled: string[]; stoppedAt?: string };
+
+export interface FlowIO extends Pick<PipelineIO, 'canEscalate' | 'newId' | 'wait'> {
+  agent(step: AgentStep, input: AgentInput): Promise<string>;
+  check(step: CheckStep, input: CheckInput): Promise<Verdict>;
+  emit(event: FlowEvent): Promise<void>;
+}
+
+/** Where a run starts: at a step other than the first, with the outputs earlier steps left. */
+export interface Start {
+  index?: number;
+  outputs?: Record<string, string>;
+}
+
+export interface FlowResult {
+  /** The latest output of the last agent step that ran. */
+  content: string;
+  ending: 'finished' | 'stopped';
+  stoppedAt?: string;
+  /** The checks a person overruled with "continue". */
+  overruled: string[];
+  outputs: Record<string, string>;
+}
+
+/** A GateInbox that also keeps the note sent with the accepted answer. */
+export class AnswerInbox extends GateInbox {
+  text: string | undefined;
+
+  open(gateId: string, optionCount: number): void {
+    super.open(gateId, optionCount);
+    this.text = undefined;
+  }
+
+  answer(answer: GateAnswer & { text?: string }): boolean {
+    if (!super.answer(answer)) return false;
+    this.text = answer.text;
+    return true;
+  }
+}
+
+const WHAT_NOW: Option[] = [
+  { label: 'Try again', action: 'retry' },
+  { label: 'Continue anyway', action: 'continue' },
+  { label: 'Retry on a stronger model', action: 'retry-stronger' },
+  { label: 'Stop', action: 'stop' },
+];
+
+const LIMIT = 64 * 1024;
+const CUT = '\n[cut to 64 KB]';
+
+/** Cuts text to 64 KB of UTF-8, on a character boundary, and says so. */
+function cut(text: string): string {
+  let bytes = 0;
+  let keep = -1; // where the text ends if it has to be cut
+  let at = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    if (keep < 0 && bytes > LIMIT - CUT.length) keep = at;
+    at += char.length;
+  }
+  return bytes > LIMIT ? text.slice(0, keep) + CUT : text;
+}
+
+export async function runFlow(
+  steps: Step[],
+  io: FlowIO,
+  inbox: AnswerInbox = new AnswerInbox(),
+  start: Start = {},
+): Promise<FlowResult> {
+  // Maps, not objects: a step id may be the name of an object method.
+  const outputs = new Map(Object.entries(start.outputs ?? {}));
+  const attempts = new Map<string, number>();
+  const sentBack = new Map<string, number>();
+  const overruled: string[] = [];
+  let notes: string | undefined;
+  let stronger: string | undefined; // the step to run on the stronger model next
+  let skipDecisions = false;
+  let stoppedAt: string | undefined;
+
+  const earlier = (index: number): Output[] =>
+    steps
+      .slice(0, index)
+      .filter((s) => s.kind === 'agent' && outputs.has(s.id))
+      .map((s) => ({ id: s.id, content: outputs.get(s.id)! }));
+
+  function agentBefore(index: number): number {
+    let at = index - 1;
+    while (at > 0 && steps[at].kind !== 'agent') at -= 1;
+    return at;
+  }
+
+  /** Opens a card and waits for the answer. `back` is the step a retry returns to. */
+  async function ask(step: Step, attempt: number, card: Ask, back: number, detail?: string) {
+    let options = card.options!;
+    let onTimeout = card.onTimeout;
+    if (
+      options.some((o) => o.action === 'retry-stronger') &&
+      !(await io.canEscalate?.((steps[back] as AgentStep).role))
+    ) {
+      const kept = options.filter((o) => o.action !== 'retry-stronger');
+      // Dropping an option moves the indexes, so find the timeout's option again.
+      if (onTimeout !== undefined) onTimeout = kept.indexOf(options[onTimeout]);
+      options = kept;
+    }
+    const gateId = io.newId();
+    inbox.open(gateId, options.length);
+    await io.emit({
+      kind: 'gate_open',
+      step,
+      attempt,
+      gateId,
+      question: card.question ?? step.id,
+      ...(detail === undefined ? {} : { detail }),
+      options,
+    });
+    const answered = await io.wait(() => inbox.answered !== undefined, card.timeout ?? '24 hours');
+    // An unanswered card with no option named for that stops the run.
+    const optionIndex = answered ? inbox.answered! : onTimeout ?? options.findIndex((o) => o.action === 'stop');
+    const text = answered ? inbox.text : undefined;
+    inbox.close();
+    await io.emit({
+      kind: 'gate_closed',
+      step,
+      attempt,
+      gateId,
+      optionIndex,
+      timedOut: !answered,
+      ...(text === undefined ? {} : { text }),
+    });
+    return { action: options[optionIndex]?.action ?? 'stop', text };
+  }
+
+  let i = start.index ?? 0;
+  while (i < steps.length && stoppedAt === undefined) {
+    const step = steps[i];
+    if (step.kind === 'decision' && skipDecisions) {
+      i += 1;
+      continue;
+    }
+    const attempt = (attempts.get(step.id) ?? 0) + 1;
+    attempts.set(step.id, attempt);
+    await io.emit({ kind: 'started', step, attempt });
+
+    if (step.kind === 'agent') {
+      const previous = outputs.get(step.id);
+      const content = cut(
+        await io.agent(step, {
+          attempt,
+          earlier: earlier(i),
+          // Notes travel only with a send-back, so only to a step that runs again.
+          ...(previous === undefined ? {} : { previous, ...(notes === undefined ? {} : { notes }) }),
+          ...(stronger === step.id ? { stronger: true as const } : {}),
+        }),
+      );
+      if (stronger === step.id) stronger = undefined;
+      outputs.set(step.id, content);
+      await io.emit({ kind: 'output', step, attempt, content });
+      i += 1;
+      continue;
+    }
+
+    const back =
+      step.kind === 'check' && step.backTo !== undefined
+        ? steps.findIndex((s) => s.id === step.backTo)
+        : agentBefore(i);
+    let rejected: string | undefined;
+    let card: Ask;
+    if (step.kind === 'decision') {
+      card = step;
+    } else {
+      const target = steps[back].id;
+      const verdict = await io.check(step, {
+        attempt,
+        target: { id: target, content: outputs.get(target) ?? '' },
+        earlier: earlier(i),
+      });
+      await io.emit({ kind: 'output', step, attempt, content: verdict.notes, approved: verdict.approved });
+      if (verdict.approved) {
+        i += 1;
+        continue;
+      }
+      const count = sentBack.get(step.id) ?? 0;
+      if (count < step.max) {
+        sentBack.set(step.id, count + 1);
+        notes = verdict.notes;
+        i = back;
+        continue;
+      }
+      // Past the limit a person decides, every time: "continue" is not remembered.
+      rejected = verdict.notes;
+      card = {
+        question: `Still rejected after ${step.max} send-back${step.max === 1 ? '' : 's'}. What now?`,
+        options: WHAT_NOW,
+        ...step.onLimit,
+      };
+    }
+
+    const { action, text } = await ask(step, attempt, card, back, rejected);
+    if (action === 'stop') {
+      stoppedAt = step.id;
+    } else if (action === 'retry' || action === 'retry-stronger') {
+      notes = text ?? rejected;
+      if (action === 'retry-stronger') stronger = steps[back].id;
+      i = back;
+    } else {
+      if (step.kind === 'check' && !overruled.includes(step.id)) overruled.push(step.id);
+      // Skips later decision steps, never a later "what now?".
+      if (action === 'continue-skip-decisions') skipDecisions = true;
+      i += 1;
+    }
+  }
+
+  const result: FlowResult = {
+    content: earlier(steps.length).pop()?.content ?? '',
+    ending: stoppedAt === undefined ? 'finished' : 'stopped',
+    ...(stoppedAt === undefined ? {} : { stoppedAt }),
+    overruled,
+    outputs: Object.fromEntries(outputs),
+  };
+  const { outputs: _all, ...summary } = result;
+  await io.emit({ kind: 'finished', ...summary });
+  return result;
+}

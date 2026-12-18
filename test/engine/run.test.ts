@@ -48,6 +48,7 @@ describe('runPipeline', () => {
 describe('src/engine', () => {
   it('names no product: no "threadbase", "streamer" or "stage"', () => {
     const dir = path.resolve(__dirname, '../../src/engine');
+    expect(readdirSync(dir)).toContain('flow.ts');
     for (const file of readdirSync(dir)) {
       expect(readFileSync(path.join(dir, file), 'utf8'), file).not.toMatch(/threadbase|streamer|stage/i);
     }
