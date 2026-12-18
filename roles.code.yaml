@@ -45,3 +45,9 @@ burler:
     - "Bash(git log:*)"
   maxTurns: 30
   maxBudgetUsd: 1
+
+spec-writer:
+  runtime: agent-sdk
+  prompt: prompts/spec-writer.md
+  description: Writes the spec you approve before any work starts.
+  maxBudgetUsd: 1

@@ -49,11 +49,11 @@ describe('the shipped default flow', () => {
   it('passes the validator against the shipped roles', () => {
     const { flows, rejected } = load();
     expect(rejected).toEqual([]);
-    expect(flows.map((f) => f.name)).toEqual(['default']);
+    expect(flows.map((f) => f.name)).toEqual(['build-feature', 'default']);
   });
 
   it("states today's pipeline: worker, reviewer with two send-backs, sign-off", () => {
-    const [worker, reviewer, signOff] = load().flows[0].steps;
+    const [worker, reviewer, signOff] = load().flows.find((f) => f.name === 'default')!.steps;
     expect(worker).toMatchObject({ role: 'weaver' });
     expect(reviewer).toMatchObject({ role: 'burler', onReject: { backTo: worker.id, max: 2 } });
     expect(reviewer.onLimit).toEqual({

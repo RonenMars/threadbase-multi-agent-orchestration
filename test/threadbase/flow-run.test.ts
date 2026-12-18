@@ -548,3 +548,42 @@ describe('the size budget', () => {
     expect(cut.every((o) => o.content.endsWith('\n[cut to fit the size limit]'))).toBe(true);
   });
 });
+
+describe('the shipped build-feature flow', () => {
+  const shipped = () => {
+    files();
+    copyFileSync(
+      path.resolve(__dirname, '../../flows/build-feature.yaml'),
+      path.join(process.env.FLOWS_DIR!, 'build-feature.yaml'),
+    );
+  };
+
+  it('rewrites the spec from the note, and checks the work against the approved one', async () => {
+    shipped();
+    const { calls, reviews, events } = await run({
+      options: { flow: 'build-feature' },
+      answers: [{ label: 'Request changes', text: 'cover empty input' }, 'Approve'],
+      verdicts: { burler: [true, false] },
+    });
+
+    expect(calls.map((c) => c.call.role)).toEqual(['spec-writer', 'spec-writer', 'weaver', 'weaver', 'weaver']);
+    // verify rejected once: back to dev (not design), then review and verify again.
+    expect(calls[4].task.context).toContain('Instructions for this step:\nBuild what the approved spec');
+    expect(calls[1].task.context).toBe('Your previous answer:\nspec-writer 1\n\nNotes to address:\ncover empty input');
+    expect(reviews.map((r) => r.call.role)).toEqual(['burler', 'burler', 'burler', 'burler']);
+    for (const { draft } of reviews) {
+      expect(draft.content).toContain('Output of step "spec":\nspec-writer 2');
+      expect(draft.content).not.toContain('spec-writer 1');
+    }
+    expect(last(events)).toMatchObject({ stage: 'done', ending: 'finished' });
+  });
+
+  it.each(['Stop', 'timeout'])('starts no work on a spec that was not approved (%s)', async (answer) => {
+    shipped();
+    const { calls, reviews, events } = await run({ options: { flow: 'build-feature' }, answers: [answer] });
+
+    expect(calls.map((c) => c.call.role)).toEqual(['spec-writer']);
+    expect(reviews).toEqual([]);
+    expect(last(events)).toMatchObject({ stage: 'done', ending: 'stopped' });
+  });
+});

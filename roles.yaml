@@ -35,3 +35,9 @@ weaver:
 burler:
   runtime: text
   description: Reviews the answer and approves it or sends it back.
+
+spec-writer:
+  runtime: agent-sdk
+  prompt: prompts/spec-writer.md
+  description: Writes the spec you approve before any work starts.
+  maxBudgetUsd: 1
