@@ -50,6 +50,17 @@ describe('replay of histories recorded before the pipeline child', () => {
     );
   });
 
+  // Recorded at 3bec5cf with scripts/record-history.ts, before flows existed.
+  for (const name of ['request-changes', 'cap-retry', 'cap-accept']) {
+    it(`replays a ${name} turn recorded before flows`, async () => {
+      await Worker.runReplayHistory(
+        { workflowsPath },
+        loadHistory(`pipeline-${name}-history.json`),
+        `turn-turn-${name}`,
+      );
+    });
+  }
+
   it('replays a turnWorkflow that was in flight', async () => {
     await Worker.runReplayHistory(
       { workflowsPath },
