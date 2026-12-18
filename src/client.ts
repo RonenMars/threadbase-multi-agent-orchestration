@@ -64,8 +64,8 @@ export async function stopRun(sessionId: string, turnId: string): Promise<void> 
   await c.workflow.getHandle(sessionWorkflowId(sessionId)).signal(stopSignal, { turnId });
 }
 
-/** The session's latest run that started and how it ended; null before the first. */
-export async function getLatestRun(sessionId: string): Promise<LatestRun | null> {
+/** The session's latest run that ran a step and how it ended; null before the first. */
+export async function getLatestRun(sessionId: string): Promise<Pick<LatestRun, 'turnId' | 'ending'> | null> {
   const c = await getClient();
   return c.workflow.getHandle(sessionWorkflowId(sessionId)).query(latestRunQuery);
 }

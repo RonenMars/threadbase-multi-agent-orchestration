@@ -38,7 +38,12 @@ export interface Result {
   reworkAttempts: number;
 }
 
-import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind } from '@threadbase-sh/agent-types';
+import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind, UserInputSignal } from '@threadbase-sh/agent-types';
+
+/** The `userInput` signal. A rerun button sends `rerun` with the turn id of the run it refers to, and no new message. */
+export interface RunInput extends UserInputSignal {
+  rerun?: { choice: 'start' | 'continue'; runId: string };
+}
 
 /**
  * Per-turn child workflow input. The orchestrator passes this when starting a
@@ -59,6 +64,10 @@ export interface FlowRunInput extends TurnInput {
   definition: FlowDefinition;
   /** How many of the oldest history turns the session left out to fit the size budget. */
   leftOut?: number;
+  /** A stopped or failed run this one may continue. The run first asks where to start, unless `chosen`. */
+  last?: Required<Pick<LatestRun, 'prompt' | 'at' | 'outputs'>>;
+  /** A rerun button already chose to continue `last`: no card, and no notes. */
+  chosen?: true;
 }
 
 /** One run of one step. Cards are keyed by run, step id and attempt number. */
@@ -81,13 +90,19 @@ export interface RunState {
   attempts: AttemptRecord[];
   /** The checks a person overruled with "continue". */
   overruled: string[];
-  /** The card that waits for an answer. */
+  /** The card that waits for an answer. The where-to-start card names the step it offers and attempt 0. */
   card?: { step: string; attempt: number; gateId: string; question: string; options: string[] };
   ending?: RunEnding;
 }
 
-/** What the session's `latestRun` query returns. */
+/** The session's latest run that ran a step. The `latestRun` query answers its `turnId` and `ending`. */
 export interface LatestRun {
   turnId: string;
   ending: RunEnding;
+  /** The message the run worked on. */
+  prompt: string;
+  /** When the run stopped or failed past its first step: the step it ended at. */
+  at?: string;
+  /** With `at`: the latest output of each agent step before it. */
+  outputs?: Record<string, string>;
 }

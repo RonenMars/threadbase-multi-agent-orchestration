@@ -93,6 +93,8 @@ export interface FlowIO extends Pick<PipelineIO, 'canEscalate' | 'newId' | 'wait
 export interface Start {
   index?: number;
   outputs?: Record<string, string>;
+  /** Given to the step the run starts at, when it is an agent step. */
+  notes?: string;
 }
 
 export interface FlowResult {
@@ -240,12 +242,14 @@ export async function runFlow(
     await io.emit({ kind: 'started', step, attempt, ...(again ? { sentBackBy: sentBy, notes } : {}) });
 
     if (step.kind === 'agent') {
+      // Notes travel with a send-back, so to a step that runs again, and to the step a run starts at.
+      const told = previous !== undefined ? notes : i === start.index ? start.notes : undefined;
       const content = cut(
         await io.agent(step, {
           attempt,
           earlier: earlier(i),
-          // Notes travel only with a send-back, so only to a step that runs again.
-          ...(previous === undefined ? {} : { previous, ...(notes === undefined ? {} : { notes }) }),
+          ...(previous === undefined ? {} : { previous }),
+          ...(told === undefined ? {} : { notes: told }),
           ...(stronger === step.id ? { stronger: true as const } : {}),
         }),
       );

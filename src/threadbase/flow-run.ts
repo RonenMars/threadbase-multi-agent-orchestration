@@ -18,7 +18,7 @@ import {
 } from '@temporalio/workflow';
 import type { Duration } from '@temporalio/common';
 import type { ProgressEvent, RunEnding } from '@threadbase-sh/agent-types';
-import { AnswerInbox, runFlow, size, type FlowEvent, type Step } from '../engine/flow';
+import { AnswerInbox, runFlow, size, type FlowEvent, type Start, type Step } from '../engine/flow';
 import type * as agentActivities from '../activities/agents';
 import type { AgentCall, FlowRunInput, RunState } from '../shared/types';
 import { createSeq } from '../workflows/eventSeq';
@@ -56,10 +56,20 @@ export interface FlowRunResult {
   ending: RunEnding;
   /** The checks whose reject the user overruled. */
   overruled: string[];
+  /** Whether it continued `last`, and so worked on that run's message. */
+  continued?: true;
+  /** False when the run ended before it ran a step, such as at the where-to-start card. */
+  ran: boolean;
+  /** When it stopped or failed past its first step: the step it ended at. */
+  at?: string;
+  /** With `at`: the latest output of each agent step before it. */
+  outputs?: Record<string, string>;
 }
 
 export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResult> {
-  const { sessionId, turnId, prompt, conversationHistory, projectPath, definition, leftOut = 0 } = input;
+  const { sessionId, turnId, conversationHistory, projectPath, definition, leftOut = 0, last, chosen } = input;
+  let prompt = input.prompt;
+  let continued = false;
   const flow = flowRef(definition);
 
   let stage = 'processing';
@@ -82,6 +92,7 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     overruled: [],
   };
   const outputs = new Map<string, string>(); // by JSON of [step id, attempt]
+  const latest = new Map<string, string>(); // each agent step's latest output, by step id
   let card: Extract<FlowEvent, { kind: 'gate_open' }> | undefined;
   const running = () => [...state.attempts].reverse().find((a) => a.status === 'running');
   setHandler(runStateQuery, () => state);
@@ -144,6 +155,7 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
         at!.status = 'done';
         if (event.approved !== undefined) at!.approved = event.approved;
         outputs.set(JSON.stringify([event.step.id, event.attempt]), event.content);
+        if (event.step.kind === 'agent') latest.set(event.step.id, event.content);
         break;
       case 'gate_open':
         card = event;
@@ -168,7 +180,7 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
   }
 
   /** After a stop: closes the open card, marks the step cut short, and sends the last events. */
-  async function stopped(): Promise<RunEnding> {
+  async function stopped(): Promise<Ended> {
     const open = card;
     const cut = running();
     if (cut) cut.status = 'stopped';
@@ -178,17 +190,53 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     }
     const at = open?.step.id ?? cut?.step ?? definition.steps[0].id;
     await emit({ kind: 'finished', content: '', ending: 'stopped', overruled: state.overruled, stoppedAt: at });
-    return 'stopped';
+    return { content: '', ending: 'stopped', stoppedAt: at };
   }
 
   /** After a step failed past its retries: names it in the run's last event. */
-  async function failed(err: ActivityFailure): Promise<RunEnding> {
+  async function failed(err: ActivityFailure): Promise<Ended> {
     const at = running()!;
     at.status = 'failed';
     state.ending = 'failed';
     const reason = `Step "${at.step}" failed: ${err.cause?.message ?? err.message}`;
     await send({ type: 'terminal_failure', ending: 'failed', step: stepRef(definition, at.step, at.attempt), payload: { reason } });
-    return 'failed';
+    return { content: '', ending: 'failed', stoppedAt: at.step };
+  }
+
+  /** Asks where a run after a stopped or failed one starts. Undefined when stopped or unanswered for 24 hours. */
+  async function whereToStart(at: string): Promise<'start' | 'continue' | undefined> {
+    const label = definition.steps.find((s) => s.id === at)!.label;
+    const gateId = uuid4();
+    const question = 'Where should this run start?';
+    const options = ['Start from the beginning', `Continue from ${typeof label === 'string' ? label : label?.en ?? at}`];
+    inbox.open(gateId, options.length);
+    state.card = { step: at, attempt: 0, gateId, question, options };
+    await send({ type: 'stage_transition', stage: 'sign-off' });
+    await send({ type: 'gate_open', stage: 'sign-off', payload: { gateId, prompt: question, options } });
+    const answered = await condition(() => inbox.answered !== undefined || stopping, '24 hours');
+    const optionIndex = inbox.answered ?? -1;
+    inbox.close();
+    delete state.card;
+    await send({ type: 'gate_closed', stage: 'sign-off', payload: { gateId, optionIndex, timedOut: !answered } });
+    return (['start', 'continue'] as const)[optionIndex];
+  }
+
+  let begin: Start = {};
+  if (last) {
+    const choice = chosen ? 'continue' : await whereToStart(last.at);
+    if (choice === undefined || stopping) {
+      state.ending = 'stopped';
+      await send({ type: 'stage_transition', stage: 'done' });
+      await send({ type: 'agent_output', stage: 'done', ending: 'stopped', payload: { content: 'Stopped before it started.' } });
+      return { taskId: turnId, content: '', ending: 'stopped', overruled: [], ran: false };
+    }
+    if (choice === 'continue') {
+      // The new message, if any, goes to the step as notes; the run keeps the message it continues.
+      begin = { index: definition.steps.findIndex((s) => s.id === last.at), outputs: last.outputs, ...(chosen ? {} : { notes: prompt }) };
+      prompt = last.prompt;
+      continued = true;
+      for (const [id, content] of Object.entries(last.outputs)) latest.set(id, content);
+    }
   }
 
   const loop = () => runFlow(toSteps(definition), {
@@ -227,21 +275,40 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     newId: () => uuid4(),
     wait: (ready, timeout) => condition(ready, timeout as Duration),
     emit,
-  }, inbox);
+  }, inbox, begin);
 
-  let result: { content: string; ending: RunEnding };
+  let result: Ended;
   try {
     result = await scope.run(loop);
   } catch (err) {
     if (stopping && isCancellation(err)) {
-      result = { content: '', ending: await stopped() };
+      result = await stopped();
     } else if (err instanceof ActivityFailure && !isCancellation(err) && STEP_ACTIVITIES.includes(err.activityType)) {
-      result = { content: '', ending: await failed(err) };
+      result = await failed(err);
     } else {
       throw err;
     }
   }
 
   log.info('run ended', { sessionId, turnId, flow: flow.name, ending: result.ending });
-  return { taskId: turnId, content: result.content, ending: result.ending, overruled: state.overruled };
+  const { ending, stoppedAt: at } = result;
+  const upTo = definition.steps.findIndex((s) => s.id === at);
+  const kept = definition.steps.slice(0, upTo).filter((s) => latest.has(s.id)).map((s) => [s.id, latest.get(s.id)!]);
+  return {
+    taskId: turnId,
+    content: result.content,
+    ending,
+    overruled: state.overruled,
+    ...(continued ? { continued: true as const } : {}),
+    ran: state.attempts.length > 0,
+    // A run that ended at its first step leaves nothing to continue.
+    ...(ending !== 'finished' && upTo > 0 ? { at, outputs: Object.fromEntries(kept) } : {}),
+  };
+}
+
+/** How the loop ended, and at which step when it did not finish. */
+interface Ended {
+  content: string;
+  ending: RunEnding;
+  stoppedAt?: string;
 }

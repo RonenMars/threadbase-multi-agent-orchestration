@@ -23,10 +23,10 @@ import {
   allHandlersFinished,
   continueAsNew,
 } from '@temporalio/workflow';
-import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
+import type { FlowDefinition, ProgressEvent } from '@threadbase-sh/agent-types';
 import type * as agentActivities from '../activities/agents';
 import type { Resolved } from '../flows';
-import type { LatestRun } from '../shared/types';
+import type { LatestRun, RunInput } from '../shared/types';
 import { fit, flowRef } from './flow';
 import { flowRunWorkflow } from './flow-run';
 import { size } from '../engine/flow';
@@ -65,7 +65,7 @@ const MAX_HISTORY_EVENTS = 500;
 /** The second start argument. Continue-as-new carries it to the next run. */
 export interface OrchestratorOptions {
   /** Inputs still waiting. Each already got its `queued` event. Set only by continue-as-new. */
-  queue?: UserInputSignal[];
+  queue?: RunInput[];
   /** The session's project directory. agent-sdk roles work in it; without it they run as text. */
   projectPath?: string;
   /** The name of the flow this session runs. Without `flow` or `definition` it runs today's pipeline. */
@@ -74,7 +74,7 @@ export interface OrchestratorOptions {
   definition?: FlowDefinition;
   /** Set by continue-as-new: what `flow` or `definition` resolved to when the session started. */
   resolved?: Resolved;
-  /** Set by continue-as-new: the latest run that started, and how it ended. */
+  /** Set by continue-as-new: the latest run that ran a step, how it ended, and what a next run may continue. */
   latest?: LatestRun;
 }
 
@@ -85,7 +85,7 @@ export interface OrchestratorOptions {
  *                   Older streamers start with `[sessionId]` alone.
  */
 export async function orchestratorWorkflow(sessionId: string, opts?: OrchestratorOptions): Promise<void> {
-  const queue: UserInputSignal[] = opts?.queue ?? [];
+  const queue: RunInput[] = opts?.queue ?? [];
   const projectPath = opts?.projectPath;
   let turnsThisRun = 0;
   let currentTurnId: string | undefined;
@@ -97,9 +97,9 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
 
   setHandler(stageQuery, () => currentTurnId ? stage : 'idle');
   setHandler(queueDepthQuery, () => queue.length);
-  setHandler(latestRunQuery, () => latest ?? null);
+  setHandler(latestRunQuery, () => (latest ? { turnId: latest.turnId, ending: latest.ending } : null));
 
-  setHandler(userInputSignal, async (sig: UserInputSignal) => {
+  setHandler(userInputSignal, async (sig: RunInput) => {
     queue.push(sig);
     const willBeQueued = currentTurnId !== undefined || queue.length > 1;
     log.info('userInput signal received', {
@@ -160,7 +160,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
   });
 
   /** Ends one message without a result; the session goes on to the next. */
-  async function fail(turnId: string, reason: string, faults?: unknown): Promise<void> {
+  async function fail(turnId: string, reason: string, faults?: unknown, code?: string): Promise<void> {
     await sendProgressEvent({
       sessionId,
       turnId,
@@ -168,7 +168,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
       seq: 0,
       type: 'terminal_failure',
       timestamp: nowSeconds(),
-      payload: { reason, ...(faults ? { faults } : {}) },
+      payload: { reason, ...(faults ? { faults } : {}), ...(code ? { code } : {}) },
     });
   }
 
@@ -211,27 +211,50 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
         queueDepth: queue.length,
       });
 
+      // A rerun button runs the latest run's message again; a new message brings its own.
+      const prompt = sig.rerun && latest ? latest.prompt : sig.prompt;
       try {
         if (resolved && 'faults' in resolved) {
           await fail(sig.turnId, resolved.reason, resolved.faults);
           continue;
         }
         if (resolved) {
-          const fitted = fit(sig.conversationHistory, [], size(sig.prompt) + size(JSON.stringify(resolved.definition)));
+          const { rerun } = sig;
+          const last = latest?.at !== undefined && rerun?.choice !== 'start' ? latest : undefined;
+          if (rerun && (rerun.runId !== latest?.turnId || (rerun.choice === 'continue' && !last))) {
+            const what = rerun.choice === 'start' ? 'run again' : 'continue';
+            await fail(sig.turnId, `Run ${rerun.runId} is not the latest run that can ${what}.`, undefined, 'RERUN_NOT_LATEST');
+            continue;
+          }
+          const fixed = size(prompt) + size(last?.prompt ?? '') + size(JSON.stringify(resolved.definition));
+          const kept = Object.entries(last?.outputs ?? {}).map(([id, content]) => ({ id, content }));
+          const fitted = fit(sig.conversationHistory, kept, fixed);
           child = await startChild(flowRunWorkflow, {
             workflowId: `turn-${sig.turnId}`,
             args: [{
               sessionId,
               turnId: sig.turnId,
-              prompt: sig.prompt,
+              prompt,
               conversationHistory: fitted.history,
               ...(projectPath ? { projectPath } : {}),
               definition: resolved.definition,
               ...(fitted.dropped ? { leftOut: fitted.dropped } : {}),
+              ...(last
+                ? { last: { prompt: last.prompt, at: last.at!, outputs: Object.fromEntries(fitted.outputs.map((o) => [o.id, o.content])) } }
+                : {}),
+              ...(rerun?.choice === 'continue' ? { chosen: true as const } : {}),
             }],
           });
-          const { ending } = await child.result();
-          latest = { turnId: sig.turnId, ending };
+          const result = await child.result();
+          // A run that ended before its first step, such as at the where-to-start card, leaves the latest run as it was.
+          if (result.ran) {
+            latest = {
+              turnId: sig.turnId,
+              ending: result.ending,
+              prompt: result.continued ? last!.prompt : prompt,
+              ...(result.at === undefined ? {} : { at: result.at, outputs: result.outputs }),
+            };
+          }
         } else {
           // Sessions that started before the pipeline child keep replaying their
           // recorded turns as `turnWorkflow`; every new turn runs the pipeline.
@@ -262,7 +285,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
             turnId: sig.turnId,
             reason,
           });
-          if (resolved) latest = { turnId: sig.turnId, ending: 'failed' };
+          if (resolved) latest = { turnId: sig.turnId, ending: 'failed', prompt };
           const cause = err.cause;
           await fail(
             sig.turnId,

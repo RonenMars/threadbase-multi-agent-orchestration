@@ -5,7 +5,7 @@
 // before continue-as-new existed keeps replaying past the turn limit.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import { defaultPayloadConverter } from '@temporalio/common';
@@ -13,6 +13,7 @@ import { temporal } from '@temporalio/proto';
 import { nanoid } from 'nanoid';
 import type { ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import { approvingGates } from '../threadbase/approve-gates';
+import { busy, withSession } from '../threadbase/session';
 
 const workflowsPath = path.resolve(__dirname, '../../src/workflows/index.ts');
 const { EventType } = temporal.api.enums.v1;
@@ -163,6 +164,33 @@ describe('orchestratorWorkflow continue-as-new', () => {
     const runs = await runsOf(handle.workflowId, handle.firstExecutionRunId);
     expect(runs.map(childStarts)).toEqual([20, 1]);
   }, 120_000);
+});
+
+describe('a flow session continuing as new', () => {
+  it('keeps the stopped run, so the next message can continue it', async () => {
+    const dev = busy();
+    let calls = 0;
+    await withSession(env, { agent: { developer: async () => (++calls === 1 ? dev.agent() : 'dev') } }, async (s) => {
+      const stopped = await s.send();
+      await s.until(() => dev.seen.started, 'the developer to start');
+      await s.stop(stopped);
+      await s.until(() => s.ended(stopped), 'the stop');
+      // A rerun that names no known run starts nothing but counts as a turn: 19 of them reach the limit of 20.
+      for (let i = 0; i < 19; i++) {
+        const rerun = { choice: 'start', runId: 'none' };
+        await s.handle.signal('userInput', { turnId: `t-can-${i}`, prompt: '', conversationHistory: [], rerun });
+      }
+      await s.until(() => s.ended('t-can-18'), 'the reruns to be answered');
+
+      const next = await s.send();
+      await s.until(() => s.of(next).some((e) => e.type === 'gate_open'), 'the where-to-start card');
+      expect((await s.handle.describe()).runId).not.toBe(s.handle.firstExecutionRunId);
+      expect(s.of(next).find((e) => e.type === 'gate_open')!.payload).toMatchObject({
+        options: ['Start from the beginning', 'Continue from dev'],
+      });
+    });
+    vi.unstubAllEnvs();
+  }, 60_000);
 });
 
 describe('replay of a session recorded before continue-as-new', () => {

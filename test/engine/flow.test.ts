@@ -224,6 +224,17 @@ describe('runFlow: send-backs', () => {
     });
   });
 
+  it('gives the notes it starts with to the step it starts at, once', async () => {
+    const { calls, agentInputs, events } = await run(buildFeature, {
+      start: { index: 1, outputs: { spec: 's' }, notes: 'use staging' },
+      verdicts: { review: [false] },
+    });
+    expect(calls).toEqual(['dev#1', 'review#1', 'dev#2', 'review#2', 'tests#1']);
+    expect(agentInputs['dev#1']).toEqual({ attempt: 1, earlier: [{ id: 'spec', content: 's' }], notes: 'use staging' });
+    expect(agentInputs['dev#2'].notes).toBe('review notes 1');
+    expect(events[0]).toEqual({ kind: 'started', step: buildFeature[1], attempt: 1 });
+  });
+
   it('keeps a step id that names an object method apart from the method', async () => {
     const { calls, result } = await run([
       { kind: 'agent', id: 'constructor', role: 'r' },
