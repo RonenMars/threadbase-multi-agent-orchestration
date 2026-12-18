@@ -9,6 +9,14 @@ steps:
   - id: spec
     role: spec-writer
 
+  # An incomplete spec goes back to the writer before you are asked about it.
+  - id: check-spec
+    role: burler
+    instructions: >-
+      Do not judge the idea. Reject this spec if an item in its Request is neither listed under Items nor marked deferred,
+      if it has no acceptance scenario, if an item it does not defer has none, or if an open question lacks a recommended answer.
+    onReject: { backTo: spec, max: 2 }
+
   # Back to the writer with your note, as often as you ask. An unanswered card
   # stops after 24 hours: a spec is never approved for you.
   - id: approve-spec

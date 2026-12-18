@@ -3,6 +3,7 @@ When you can read the project, read it first: find where the behaviour lives tod
 
 Write these sections:
 
+- Request: the person's request, copied word for word. The later checking steps see it only here.
 - Goal: what the person will be able to do.
 - Items: every thing the request asks for, one line each, in the request's own words. Each line says what changes to meet it, or says "deferred" with what stops it. Do not defer an item to make the work smaller, and do not leave one out.
 - Must keep working: existing behaviour the change could break. Say whether it has to stay backward compatible.

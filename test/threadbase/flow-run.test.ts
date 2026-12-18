@@ -558,23 +558,31 @@ describe('the shipped build-feature flow', () => {
     );
   };
 
-  it('rewrites the spec from the note, and checks the work against the approved one', async () => {
+  it('has the spec checked before the person sees it, and builds on the approved one', async () => {
     shipped();
     const { calls, reviews, events } = await run({
       options: { flow: 'build-feature' },
       answers: [{ label: 'Request changes', text: 'cover empty input' }, 'Approve'],
-      verdicts: { burler: [true, false] },
+      // The spec check rejects the first spec; verify rejects the first build.
+      verdicts: { burler: [false, true, true, true, false] },
     });
 
-    expect(calls.map((c) => c.call.role)).toEqual(['spec-writer', 'spec-writer', 'weaver', 'weaver', 'weaver']);
-    // verify rejected once: back to dev (not design), then review and verify again.
-    expect(calls[4].task.context).toContain('Instructions for this step:\nBuild what the approved spec');
-    expect(calls[1].task.context).toBe('Your previous answer:\nspec-writer 1\n\nNotes to address:\ncover empty input');
-    expect(reviews.map((r) => r.call.role)).toEqual(['burler', 'burler', 'burler', 'burler']);
-    for (const { draft } of reviews) {
-      expect(draft.content).toContain('Output of step "spec":\nspec-writer 2');
-      expect(draft.content).not.toContain('spec-writer 1');
+    expect(calls.map((c) => c.call.role)).toEqual([
+      'spec-writer', 'spec-writer', 'spec-writer', 'weaver', 'weaver', 'weaver',
+    ]);
+    expect(reviews[0].draft.content).toContain('has no acceptance scenario');
+    expect(calls[1].task.context).toBe('Your previous answer:\nspec-writer 1\n\nNotes to address:\nburler notes 1');
+    expect(calls[2].task.context).toBe('Your previous answer:\nspec-writer 2\n\nNotes to address:\ncover empty input');
+    // One card per spec that passed the check, none for the rejected one.
+    expect(events.filter((e) => e.type === 'gate_open')).toHaveLength(2);
+    // Three spec checks, then review and verify twice each.
+    expect(reviews).toHaveLength(7);
+    for (const { draft } of reviews.slice(3)) {
+      expect(draft.content).toContain('Output of step "spec":\nspec-writer 3');
+      expect(draft.content).not.toContain('spec-writer 2');
     }
+    // verify rejected once: back to dev, not design.
+    expect(calls[5].task.context).toContain('Instructions for this step:\nBuild what the approved spec');
     expect(last(events)).toMatchObject({ stage: 'done', ending: 'finished' });
   });
 
@@ -583,7 +591,7 @@ describe('the shipped build-feature flow', () => {
     const { calls, reviews, events } = await run({ options: { flow: 'build-feature' }, answers: [answer] });
 
     expect(calls.map((c) => c.call.role)).toEqual(['spec-writer']);
-    expect(reviews).toEqual([]);
+    expect(reviews).toHaveLength(1); // the spec check, and nothing after it
     expect(last(events)).toMatchObject({ stage: 'done', ending: 'stopped' });
   });
 });
