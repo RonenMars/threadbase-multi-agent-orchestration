@@ -55,6 +55,8 @@ export interface Fakes {
   agent?: Record<string, (task: Task) => Promise<string>>;
   /** Replaces the check fake for a role. */
   check?: Record<string, () => Promise<Review>>;
+  /** Replaces the flow lookup. */
+  resolveFlow?: typeof resolveFlow;
   /** Runs before each progress event is recorded; may hold it. */
   progress?: (ev: ProgressEvent) => Promise<void>;
 }
@@ -126,7 +128,7 @@ export async function withSession(
     maxHeartbeatThrottleInterval: 50,
     defaultHeartbeatThrottleInterval: 50,
     activities: {
-      resolveFlow,
+      resolveFlow: fakes.resolveFlow ?? resolveFlow,
       processTask: async (task: Task, call: AgentCall): Promise<Draft> => {
         const n = next(call.role);
         const content = (await fakes.agent?.[call.role]?.(task)) ?? `${call.role} ${n}`;

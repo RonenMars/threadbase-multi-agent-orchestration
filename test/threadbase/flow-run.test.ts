@@ -456,6 +456,22 @@ describe('a session whose flow cannot run', () => {
     expect(open).toBe(true);
   });
 
+  it('fails only the message when the flow cannot be read, and reads it again for the next one', async () => {
+    files();
+    const flows = process.env.FLOWS_DIR!;
+    vi.stubEnv('FLOWS_DIR', path.join(flows, 'missing'));
+    const { events, open } = await run({
+      options: { flow: 'build-feature' },
+      messages: [{}, { before: () => vi.stubEnv('FLOWS_DIR', flows) }],
+    });
+
+    const [failure] = events;
+    expect(failure.type).toBe('terminal_failure');
+    expect(failure.payload!.reason).toMatch(/^The flow could not be read: ENOENT/);
+    expect(events.filter((e) => e.turnId !== failure.turnId).pop()).toMatchObject({ ending: 'finished', flow: { name: 'build-feature' } });
+    expect(open).toBe(true);
+  }, 40_000);
+
   it('answers with the fault list when the flow file has a fault', async () => {
     files();
     writeRoles(ROLES.filter((r) => r !== 'tester'));

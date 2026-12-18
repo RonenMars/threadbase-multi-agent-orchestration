@@ -13,6 +13,7 @@ import {
   startChild,
   type ChildWorkflowHandle,
   proxyLocalActivities,
+  ActivityFailure,
   ApplicationFailure,
   ChildWorkflowFailure,
   CancelledFailure,
@@ -176,11 +177,21 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
 
   // A session bound to a flow reads it once and carries it from then on. A
   // session bound to none reaches no new command, so it needs no patch marker.
-  if (!resolved && (opts?.flow !== undefined || opts?.definition !== undefined)) {
-    resolved = await resolveFlow(
-      opts.definition !== undefined ? { definition: opts.definition, submitted: true } : { flow: opts.flow },
-    );
+  const boundToFlow = opts?.flow !== undefined || opts?.definition !== undefined;
+  /** Reads the session's flow; a read that throws answers why, and the next message reads again. */
+  async function lookUp(): Promise<string | undefined> {
+    try {
+      resolved = await resolveFlow(
+        opts?.definition !== undefined ? { definition: opts.definition, submitted: true } : { flow: opts?.flow },
+      );
+    } catch (err) {
+      if (isCancellation(err)) throw err;
+      const reason = String((err as ActivityFailure).cause?.message ?? (err as Error).message);
+      log.warn('flow could not be read', { sessionId, reason });
+      return `The flow could not be read: ${reason}`;
+    }
   }
+  if (!resolved && boundToFlow) await lookUp();
 
   // Main loop. Cancel the workflow to end the session.
   try {
@@ -198,6 +209,9 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
           queue,
           ...(projectPath ? { projectPath } : {}),
           ...(resolved ? { resolved } : {}),
+          // A flow not read yet is read again after continuing.
+          ...(!resolved && opts?.flow !== undefined ? { flow: opts.flow } : {}),
+          ...(!resolved && opts?.definition !== undefined ? { definition: opts.definition } : {}),
           ...(latest ? { latest } : {}),
         });
       }
@@ -215,6 +229,11 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
       // A rerun button runs the latest run's message again; a new message brings its own.
       const prompt = sig.rerun && latest ? latest.prompt : sig.prompt;
       try {
+        const unread = !resolved && boundToFlow ? await lookUp() : undefined;
+        if (unread) {
+          await fail(sig.turnId, unread);
+          continue;
+        }
         if (resolved && 'faults' in resolved) {
           await fail(sig.turnId, resolved.reason, resolved.faults);
           continue;

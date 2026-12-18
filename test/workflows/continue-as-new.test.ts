@@ -8,11 +8,12 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
-import { defaultPayloadConverter } from '@temporalio/common';
+import { ApplicationFailure, defaultPayloadConverter } from '@temporalio/common';
 import { temporal } from '@temporalio/proto';
 import { nanoid } from 'nanoid';
 import type { ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import { approvingGates } from '../threadbase/approve-gates';
+import { resolveFlow } from '../../src/activities/agents';
 import { busy, withSession } from '../threadbase/session';
 
 const workflowsPath = path.resolve(__dirname, '../../src/workflows/index.ts');
@@ -188,6 +189,29 @@ describe('a flow session continuing as new', () => {
       expect(s.of(next).find((e) => e.type === 'gate_open')!.payload).toMatchObject({
         options: ['Start from the beginning', 'Continue from dev'],
       });
+    });
+    vi.unstubAllEnvs();
+  }, 60_000);
+});
+
+describe('a flow session whose flow could not be read', () => {
+  it('still reads its flow after continuing as new', async () => {
+    let broken = true;
+    const lookup: typeof resolveFlow = async (input) => {
+      if (broken) throw ApplicationFailure.nonRetryable('flows unreadable');
+      return resolveFlow(input);
+    };
+    await withSession(env, { resolveFlow: lookup }, async (s) => {
+      // Twenty failed messages reach the turn limit of 20.
+      for (let i = 0; i < 20; i++) await s.handle.signal('userInput', { turnId: `t-unread-${i}`, prompt: '', conversationHistory: [] });
+      await s.until(() => s.ended('t-unread-19'), 'the failed messages');
+      expect(s.of('t-unread-0')[0].payload).toMatchObject({ reason: 'The flow could not be read: flows unreadable' });
+
+      broken = false;
+      const next = await s.send();
+      await s.idle(next);
+      expect((await s.handle.describe()).runId).not.toBe(s.handle.firstExecutionRunId);
+      expect(s.of(next).pop()).toMatchObject({ ending: 'finished', flow: { name: 'build-feature' } });
     });
     vi.unstubAllEnvs();
   }, 60_000);
