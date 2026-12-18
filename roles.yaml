@@ -24,8 +24,9 @@
 #   maxBudgetUsd:   the session stops once it has spent this much
 #   maxTurns:       defaults to 50
 #   mcpServers:     { <name>: { url, headers? } }, HTTP servers only
-#   mayAsk:         true lets the role put a question to the person mid-step;
-#                   rejected on a text role
+#   mayAsk:         true marks the role as one that may put a question to the
+#                   person mid-step. The catalogue lists it, but no step asks
+#                   yet. Rejected on a text role
 
 weaver:
   runtime: text

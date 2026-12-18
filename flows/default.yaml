@@ -1,5 +1,6 @@
-# The flow a session runs when its start names none: a worker, a reviewer that
-# can send the work back twice, and a sign-off by a person.
+# The flow named `default`: a worker, a reviewer that can send the work back
+# twice, and a sign-off by a person. A start that names no flow runs the old
+# pipeline, not this file.
 #
 # A flow is one file in this directory, named <name>.yaml. Point FLOWS_DIR at
 # another directory to swap the whole set. Files are read again at each session
