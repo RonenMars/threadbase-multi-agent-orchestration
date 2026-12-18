@@ -229,6 +229,7 @@ export async function runFlow(
   }
 
   let i = start.index ?? 0;
+  let carried = start.notes; // waits for the first agent step that runs
   while (i < steps.length && stoppedAt === undefined) {
     const step = steps[i];
     if (step.kind === 'decision' && skipDecisions) {
@@ -242,8 +243,10 @@ export async function runFlow(
     await io.emit({ kind: 'started', step, attempt, ...(again ? { sentBackBy: sentBy, notes } : {}) });
 
     if (step.kind === 'agent') {
-      // Notes travel with a send-back, so to a step that runs again, and to the step a run starts at.
-      const told = previous !== undefined ? notes : i === start.index ? start.notes : undefined;
+      // Notes travel with a send-back, so to a step that runs again. The notes a run starts with
+      // go to its first agent step, after any send-back notes.
+      const told = [previous !== undefined ? notes : undefined, carried].filter(Boolean).join('\n\n') || undefined;
+      carried = undefined;
       const content = cut(
         await io.agent(step, {
           attempt,

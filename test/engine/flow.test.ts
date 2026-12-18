@@ -235,6 +235,26 @@ describe('runFlow: send-backs', () => {
     expect(events[0]).toEqual({ kind: 'started', step: buildFeature[1], attempt: 1 });
   });
 
+  it('gives the notes to the agent step a check it starts at sends back to, with the check\'s own', async () => {
+    const { calls, agentInputs } = await run(buildFeature, {
+      start: { index: 2, outputs: { spec: 's', dev: 'd' }, notes: 'use staging' },
+      verdicts: { review: [false, true], tests: [false] },
+    });
+    expect(calls).toEqual(['review#1', 'dev#1', 'review#2', 'tests#1', 'dev#2', 'review#3', 'tests#2']);
+    expect(agentInputs['dev#1'].notes).toBe('review notes 1\n\nuse staging');
+    expect(agentInputs['dev#2'].notes).toBe('tests notes 1');
+  });
+
+  it('gives the notes to the first agent step after a decision it starts at', async () => {
+    const steps: Step[] = [{ kind: 'agent', id: 'spec', role: 'r' }, signOff, { kind: 'agent', id: 'design', role: 'r' }];
+    const { calls, agentInputs } = await run(steps, {
+      start: { index: 1, outputs: { spec: 's' }, notes: 'use staging' },
+      answers: [0],
+    });
+    expect(calls).toEqual(['design#1']);
+    expect(agentInputs['design#1'].notes).toBe('use staging');
+  });
+
   it('keeps a step id that names an object method apart from the method', async () => {
     const { calls, result } = await run([
       { kind: 'agent', id: 'constructor', role: 'r' },
