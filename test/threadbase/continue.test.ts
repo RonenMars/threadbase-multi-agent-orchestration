@@ -281,7 +281,10 @@ describe('continuing after a stop, when the card times out', () => {
         ['agent_output', 'done', 'stopped'],
       ]);
       expect(s.of(waiting)[2].payload).toMatchObject({ optionIndex: -1, timedOut: true });
-      expect(s.of(waiting)[2].timestamp - s.of(waiting)[1].timestamp).toBe(24 * 60 * 60);
+      // Timestamps are whole seconds, so the close can round one second past the open's.
+      const waited = s.of(waiting)[2].timestamp - s.of(waiting)[1].timestamp;
+      expect(waited - 24 * 60 * 60).toBeGreaterThanOrEqual(0);
+      expect(waited - 24 * 60 * 60).toBeLessThanOrEqual(1);
       expect(await s.handle.query(latestRunQuery)).toEqual({ turnId: stopped, ending: 'stopped' });
 
       const again = await s.send('two');
