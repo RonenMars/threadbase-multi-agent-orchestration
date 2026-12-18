@@ -26,6 +26,10 @@ Each milestone keeps the wire contract the streamer relies on: `orchestratorWork
   gitleaks runs over the change's commits, next to `npm audit --omit=dev`.
   Actions are pinned by SHA, with `permissions: contents: read` and concurrency groups.
 
+- **Multi-flow runs (2026-12-18):** a session can follow a flow, a list of agent, check and decision steps kept as one file in `flows/`, with send-backs, a stop, and a rerun that starts over or continues from the step a run ended at ([#43](https://github.com/RonenMars/threadbase-multi-agent-orchestration/pull/43), notes in [`release-notes/2026-12-18-multi-flow-runs.md`](release-notes/2026-12-18-multi-flow-runs.md)).
+  Sessions that name no flow run the pipeline as before.
+  Events carry the flow, the step and the run's ending, from `@threadbase-sh/agent-types` 1.2.0.
+
 ## Next
 
 The next step is a real run of a multi-agent session from the mobile app, to prove the shipped milestones together.
@@ -50,6 +54,11 @@ What it finds becomes the next milestone.
   Tracked in [threadbase-streamer#1404](https://github.com/RonenMars/threadbase-streamer/issues/1404).
 - **Structured error codes on the streamer's PTY endpoints.** Multi-agent endpoints return `{error, code}`; the older PTY endpoints return only `{error}`. Retrofit them when the mobile app needs to tell PTY errors apart, a second consumer wants typed errors, or the untyped shape causes a real bug. Design: [`plans/structured-error-codes-retrofit.md`](plans/structured-error-codes-retrofit.md).
   Tracked in [threadbase-streamer#1405](https://github.com/RonenMars/threadbase-streamer/issues/1405).
+
+- **Agent questions.** The catalogue already lists which roles set `mayAsk`, but no step asks a person anything mid-step yet.
+  That is U24 of the multi-flow runs plan, after the streamer and the app can show a run.
+- **A `tests` step.** No shipped role can run tests, so `build-feature` checks the work by reading it.
+  The recording rules for a Playwright `tests` step are listed in the multi-flow runs plan, under deferred work.
 
 ## Known gap
 

@@ -1,0 +1,45 @@
+# Spec first: a writer turns the request into a spec, you approve it, and every
+# later step works from it. The checkers get the approved spec with the work.
+# With roles.yaml as shipped, no step edits the project or runs tests.
+
+name: build-feature
+version: 1
+description: Writes a spec for you to approve, then designs, builds and checks the work against it.
+steps:
+  - id: spec
+    role: spec-writer
+
+  # An incomplete spec goes back to the writer before you are asked about it.
+  - id: check-spec
+    role: burler
+    instructions: >-
+      Do not judge the idea. Reject this spec if an item in its Request is neither listed under Items nor marked deferred,
+      if it has no acceptance scenario, if an item it does not defer has none, or if an open question lacks a recommended answer.
+    onReject: { backTo: spec, max: 2 }
+
+  # Back to the writer with your note, as often as you ask. An unanswered card
+  # stops after 24 hours: a spec is never approved for you.
+  - id: approve-spec
+    question: Is this spec right? Approving accepts its recommended answers and deferrals. To change it, pick "Request changes" and say how.
+    options:
+      - { label: Approve, action: continue }
+      - { label: Request changes, action: retry }
+      - { label: Stop, action: stop }
+
+  - id: design
+    role: weaver
+    instructions: Design how to meet the approved spec. Do not write the code yet.
+
+  - id: dev
+    role: weaver
+    instructions: Build what the approved spec and the design describe.
+
+  - id: review
+    role: burler
+    instructions: Judge the work against the approved spec.
+    onReject: { backTo: dev, max: 2 }
+
+  - id: verify
+    role: burler
+    instructions: Check every acceptance scenario in the spec against the work. Reject when one is not met, or when an item is neither built nor deferred in the spec, and name it.
+    onReject: { backTo: dev, max: 2 }

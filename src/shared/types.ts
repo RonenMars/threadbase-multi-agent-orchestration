@@ -38,7 +38,7 @@ export interface Result {
   reworkAttempts: number;
 }
 
-import type { ConversationTurn } from '@threadbase-sh/agent-types';
+import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind } from '@threadbase-sh/agent-types';
 
 /**
  * Per-turn child workflow input. The orchestrator passes this when starting a
@@ -52,4 +52,52 @@ export interface TurnInput {
   conversationHistory: ConversationTurn[];
   /** The session's project directory, for agent-sdk roles. */
   projectPath?: string;
+}
+
+/** One message of a session bound to a flow. */
+export interface FlowRunInput extends TurnInput {
+  definition: FlowDefinition;
+  /** How many of the oldest history turns the session left out to fit the size budget. */
+  leftOut?: number;
+  /** A stopped or failed run this one may continue. The run first asks where to start, unless `chosen`. */
+  last?: Required<Pick<LatestRun, 'prompt' | 'at' | 'outputs'>>;
+  /** A rerun button already chose to continue `last`: no card, and no notes. */
+  chosen?: true;
+}
+
+/** One run of one step. Cards are keyed by run, step id and attempt number. */
+export interface AttemptRecord {
+  step: string;
+  /** 1 on the step's first run. */
+  attempt: number;
+  status: 'running' | 'done' | 'stopped' | 'failed';
+  /** The step that sent this one back, when it runs again. */
+  sentBackBy?: string;
+  notes?: string;
+  /** A checking step's verdict. */
+  approved?: boolean;
+}
+
+/** What the `runState` query on `turn-<turnId>` returns. When it and the live events disagree, it wins. */
+export interface RunState {
+  flow: FlowRef;
+  steps: Array<{ id: string; label?: FlowLabel; kind: StepKind; role?: string }>;
+  attempts: AttemptRecord[];
+  /** The checks a person overruled with "continue". */
+  overruled: string[];
+  /** The card that waits for an answer. The where-to-start card names the step it offers and attempt 0. */
+  card?: { step: string; attempt: number; gateId: string; question: string; options: string[] };
+  ending?: RunEnding;
+}
+
+/** The session's latest run that ran a step. The `latestRun` query answers its `turnId` and `ending`. */
+export interface LatestRun {
+  turnId: string;
+  ending: RunEnding;
+  /** The message the run worked on. */
+  prompt: string;
+  /** When the run stopped or failed past its first step: the step it ended at. */
+  at?: string;
+  /** With `at`: the latest output of each agent step before it. */
+  outputs?: Record<string, string>;
 }

@@ -1,0 +1,2479 @@
+{
+ "events": [
+  {
+   "eventId": "1",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 156000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+   "workflowExecutionStartedEventAttributes": {
+    "workflowType": {
+     "name": "pipelineWorkflow"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwicHJvbXB0IjoicCIsImNvbnZlcnNhdGlvbkhpc3RvcnkiOltdfQ=="
+      }
+     ]
+    },
+    "workflowExecutionTimeout": {
+     "seconds": "315360000"
+    },
+    "workflowRunTimeout": {
+     "seconds": "315360000"
+    },
+    "workflowTaskTimeout": {
+     "seconds": "10"
+    },
+    "originalExecutionRunId": "2eb02e32-a5ef-4e02-8f71-a1d64f4faba6",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "firstExecutionRunId": "2eb02e32-a5ef-4e02-8f71-a1d64f4faba6",
+    "attempt": 1,
+    "firstWorkflowTaskBackoff": {},
+    "header": {}
+   }
+  },
+  {
+   "eventId": "2",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 156000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "3",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 160000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "2",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "345"
+   }
+  },
+  {
+   "eventId": "4",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "2",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {
+     "coreUsedFlags": [
+      2,
+      1,
+      3,
+      4
+     ],
+     "sdkName": "temporal-typescript",
+     "sdkVersion": "1.27.0"
+    },
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "5",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_MARKER_RECORDED",
+   "markerRecordedEventAttributes": {
+    "markerName": "core_patch",
+    "details": {
+     "patch-data": {
+      "payloads": [
+       {
+        "metadata": {
+         "encoding": "anNvbi9wbGFpbg=="
+        },
+        "data": "eyJpZCI6Imh1bWFuLXNpZ24tb2ZmIiwiZGVwcmVjYXRlZCI6ZmFsc2V9"
+       }
+      ]
+     }
+    },
+    "workflowTaskCompletedEventId": "3"
+   }
+  },
+  {
+   "eventId": "6",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES",
+   "upsertWorkflowSearchAttributesEventAttributes": {
+    "workflowTaskCompletedEventId": "3",
+    "searchAttributes": {
+     "indexedFields": {
+      "TemporalChangeVersion": {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg==",
+        "type": "S2V5d29yZExpc3Q="
+       },
+       "data": "WyJodW1hbi1zaWduLW9mZiJd"
+      }
+     }
+    }
+   }
+  },
+  {
+   "eventId": "7",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_MARKER_RECORDED",
+   "markerRecordedEventAttributes": {
+    "markerName": "core_patch",
+    "details": {
+     "patch-data": {
+      "payloads": [
+       {
+        "metadata": {
+         "encoding": "anNvbi9wbGFpbg=="
+        },
+        "data": "eyJpZCI6InJld29yay1nYXRlIiwiZGVwcmVjYXRlZCI6ZmFsc2V9"
+       }
+      ]
+     }
+    },
+    "workflowTaskCompletedEventId": "3"
+   }
+  },
+  {
+   "eventId": "8",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES",
+   "upsertWorkflowSearchAttributesEventAttributes": {
+    "workflowTaskCompletedEventId": "3",
+    "searchAttributes": {
+     "indexedFields": {
+      "TemporalChangeVersion": {
+       "metadata": {
+        "type": "S2V5d29yZExpc3Q=",
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "WyJodW1hbi1zaWduLW9mZiIsInJld29yay1nYXRlIl0="
+      }
+     }
+    }
+   }
+  },
+  {
+   "eventId": "9",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "1",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoic3RhZ2VfdHJhbnNpdGlvbiIsInN0YWdlIjoicHJvY2Vzc2luZyIsInNlc3Npb25JZCI6InNlc3MtcmVjIiwidHVybklkIjoidHVybi1yZXF1ZXN0LWNoYW5nZXMiLCJldmVudElkIjoiNTcwMjczMDMtNTgxNi00OTQ5LTk1NmEtNmZkZDljYzA1OWQ4Iiwic2VxIjowLCJ0aW1lc3RhbXAiOjE3OTc1ODQ0MTB9"
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "3",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "10",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 225000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "9",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "11",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 232000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "9",
+    "startedEventId": "10",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "12",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 232000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "13",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 232000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "12",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "1560"
+   }
+  },
+  {
+   "eventId": "14",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 238000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "12",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "15",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 238000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "2",
+    "activityType": {
+     "name": "processTask"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJpZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJwcm9tcHQiOiJwIn0="
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJyb2xlIjoid2VhdmVyIn0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "300"
+    },
+    "heartbeatTimeout": {
+     "seconds": "60"
+    },
+    "workflowTaskCompletedEventId": "13",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "2"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "200"
+     },
+     "maximumAttempts": 3
+    }
+   }
+  },
+  {
+   "eventId": "16",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 238000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "15",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "17",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 240000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0YXNrSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImNvbnRlbnQiOiJkcmFmdCAwIn0="
+      }
+     ]
+    },
+    "scheduledEventId": "15",
+    "startedEventId": "16",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "18",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 240000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "19",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 240000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "18",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "2234"
+   }
+  },
+  {
+   "eventId": "20",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 242000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "18",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "21",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 242000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "3",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiYWdlbnRfb3V0cHV0Iiwic3RhZ2UiOiJwcm9jZXNzaW5nIiwicGF5bG9hZCI6eyJjb250ZW50IjoiZHJhZnQgMCJ9LCJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiZXZlbnRJZCI6IjI5Mjc0M2ViLWNhODctNGQyNy05MGIzLWRlZTgzZWRkZWIxOCIsInNlcSI6MSwidGltZXN0YW1wIjoxNzk3NTg0NDEwfQ=="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "19",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "22",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 242000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "21",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "23",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 243000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "21",
+    "startedEventId": "22",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "24",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 243000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "25",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 243000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "24",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "2959"
+   }
+  },
+  {
+   "eventId": "26",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 246000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "24",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "27",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 246000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "4",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoic3RhZ2VfdHJhbnNpdGlvbiIsInN0YWdlIjoicmV2aWV3Iiwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJ0dXJuSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImV2ZW50SWQiOiIxYTVhNzQ5My1hYjhkLTRkY2UtOGEwNi00Mjc3MGM2ZjY0YzgiLCJzZXEiOjIsInRpbWVzdGFtcCI6MTc5NzU4NDQxMH0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "25",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "28",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 246000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "27",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "29",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 247000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "27",
+    "startedEventId": "28",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "30",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 247000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "31",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 247000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "30",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "3652"
+   }
+  },
+  {
+   "eventId": "32",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 249000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "30",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "33",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 249000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "5",
+    "activityType": {
+     "name": "reviewTask"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0YXNrSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImNvbnRlbnQiOiJkcmFmdCAwIn0="
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJyb2xlIjoiYnVybGVyIn0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "300"
+    },
+    "heartbeatTimeout": {
+     "seconds": "60"
+    },
+    "workflowTaskCompletedEventId": "31",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "2"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "200"
+     },
+     "maximumAttempts": 3
+    }
+   }
+  },
+  {
+   "eventId": "34",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 249000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "33",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "35",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 250000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0YXNrSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImFwcHJvdmVkIjp0cnVlLCJub3RlcyI6Im5vdGVzIDAifQ=="
+      }
+     ]
+    },
+    "scheduledEventId": "33",
+    "startedEventId": "34",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "36",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 250000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "37",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 250000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "36",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "4327"
+   }
+  },
+  {
+   "eventId": "38",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 252000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "36",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "39",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 252000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "6",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiYWdlbnRfb3V0cHV0Iiwic3RhZ2UiOiJyZXZpZXciLCJwYXlsb2FkIjp7ImNvbnRlbnQiOiJub3RlcyAwIn0sInNlc3Npb25JZCI6InNlc3MtcmVjIiwidHVybklkIjoidHVybi1yZXF1ZXN0LWNoYW5nZXMiLCJldmVudElkIjoiNDY0ZDFmZDktZWUyOC00ZWEwLThlMmYtZGUyMzA4M2ViNGJmIiwic2VxIjozLCJ0aW1lc3RhbXAiOjE3OTc1ODQ0MTB9"
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "37",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "40",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 252000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "39",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "41",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 253000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "39",
+    "startedEventId": "40",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "42",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 253000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "43",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 253000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "42",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "5048"
+   }
+  },
+  {
+   "eventId": "44",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 255000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "42",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "45",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 255000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "7",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoic3RhZ2VfdHJhbnNpdGlvbiIsInN0YWdlIjoic2lnbi1vZmYiLCJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiZXZlbnRJZCI6IjE3NjVkMDFhLTdmYTYtNDEzZS04OTk3LTRmNmMyM2IyODczYiIsInNlcSI6NCwidGltZXN0YW1wIjoxNzk3NTg0NDEwfQ=="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "43",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "46",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 255000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "45",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "47",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 257000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "45",
+    "startedEventId": "46",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "48",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 257000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "49",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 257000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "48",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "5743"
+   }
+  },
+  {
+   "eventId": "50",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 259000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "48",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "51",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 259000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "8",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiZ2F0ZV9vcGVuIiwic3RhZ2UiOiJzaWduLW9mZiIsInBheWxvYWQiOnsiZ2F0ZUlkIjoiMjVhMWJhOTQtNjIxMi00ZDU1LWE3YmUtZmM4OGVhYTk3NjFjIiwicHJvbXB0IjoiUmVsZWFzZSB0aGlzIGFuc3dlcj8iLCJvcHRpb25zIjpbIkFwcHJvdmUiLCJSZXF1ZXN0IGNoYW5nZXMiLCJTdG9wIl19LCJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiZXZlbnRJZCI6ImE5MWYxNThmLWExMWYtNGQ0OS04ODI0LTczOGJhMzk1ZmNlYSIsInNlcSI6NSwidGltZXN0YW1wIjoxNzk3NTg0NDEwfQ=="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "49",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "52",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 262000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED",
+   "workflowExecutionSignaledEventAttributes": {
+    "signalName": "gateAnswer",
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJnYXRlSWQiOiIyNWExYmE5NC02MjEyLTRkNTUtYTdiZS1mYzg4ZWFhOTc2MWMiLCJvcHRpb25JbmRleCI6MX0="
+      }
+     ]
+    },
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "header": {}
+   }
+  },
+  {
+   "eventId": "53",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 262000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "54",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 262000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "53",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "6591"
+   }
+  },
+  {
+   "eventId": "55",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 265000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "53",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {
+     "langUsedFlags": [
+      2
+     ]
+    },
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "56",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 259000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "51",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "57",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 265000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "51",
+    "startedEventId": "55",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "58",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 265000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 2
+   }
+  },
+  {
+   "eventId": "59",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 265000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "58",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "6975"
+   }
+  },
+  {
+   "eventId": "60",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 273000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "58",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "61",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 273000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "9",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiZ2F0ZV9jbG9zZWQiLCJzdGFnZSI6InNpZ24tb2ZmIiwicGF5bG9hZCI6eyJnYXRlSWQiOiIyNWExYmE5NC02MjEyLTRkNTUtYTdiZS1mYzg4ZWFhOTc2MWMiLCJvcHRpb25JbmRleCI6MSwidGltZWRPdXQiOmZhbHNlfSwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJ0dXJuSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImV2ZW50SWQiOiJkMGE4MWM5Ny1kODc3LTRhMGMtODQ0NS03MzQyMWVhNGI1MmQiLCJzZXEiOjYsInRpbWVzdGFtcCI6MTc5NzU4NDQxMH0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "59",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "62",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 273000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "61",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "63",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 274000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "61",
+    "startedEventId": "62",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "64",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 274000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "65",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 274000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "64",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "7763"
+   }
+  },
+  {
+   "eventId": "66",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 277000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "64",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "67",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 277000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "10",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoic3RhZ2VfdHJhbnNpdGlvbiIsInN0YWdlIjoicmV3b3JrIiwicmV3b3JrQXR0ZW1wdCI6MSwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJ0dXJuSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImV2ZW50SWQiOiI5NDkzNTcwYS1hY2JiLTQ0NzMtYmNiNi1kMjE2NDg0NjZiYTgiLCJzZXEiOjcsInRpbWVzdGFtcCI6MTc5NzU4NDQxMH0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "65",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "68",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 277000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "67",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "69",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 277000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "67",
+    "startedEventId": "68",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "70",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 277000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "71",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 278000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "70",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "8481"
+   }
+  },
+  {
+   "eventId": "72",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 279000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "70",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "73",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 279000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "11",
+    "activityType": {
+     "name": "processTask"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJpZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJwcm9tcHQiOiJwIiwiY29udGV4dCI6IlJldmlld2VyIG5vdGVzIHRvIGFkZHJlc3M6IFJlcXVlc3QgY2hhbmdlcyJ9"
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJyb2xlIjoid2VhdmVyIn0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "300"
+    },
+    "heartbeatTimeout": {
+     "seconds": "60"
+    },
+    "workflowTaskCompletedEventId": "71",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "2"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "200"
+     },
+     "maximumAttempts": 3
+    }
+   }
+  },
+  {
+   "eventId": "74",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 279000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "73",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "75",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 280000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0YXNrSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImNvbnRlbnQiOiJkcmFmdCAxIn0="
+      }
+     ]
+    },
+    "scheduledEventId": "73",
+    "startedEventId": "74",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "76",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 280000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "77",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 280000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "76",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "9218"
+   }
+  },
+  {
+   "eventId": "78",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "76",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "79",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "12",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiYWdlbnRfb3V0cHV0Iiwic3RhZ2UiOiJyZXdvcmsiLCJyZXdvcmtBdHRlbXB0IjoxLCJwYXlsb2FkIjp7ImNvbnRlbnQiOiJkcmFmdCAxIn0sInNlc3Npb25JZCI6InNlc3MtcmVjIiwidHVybklkIjoidHVybi1yZXF1ZXN0LWNoYW5nZXMiLCJldmVudElkIjoiYjQyN2Q1NjAtNDVjMy00ZDJlLTgwOTMtMjIxMmZlMzZmMjU5Iiwic2VxIjo4LCJ0aW1lc3RhbXAiOjE3OTc1ODQ0MTB9"
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "77",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "80",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "79",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "81",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "79",
+    "startedEventId": "80",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "82",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "83",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 282000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "82",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "9964"
+   }
+  },
+  {
+   "eventId": "84",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 284000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "82",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "85",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 284000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "13",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiZ2F0ZV9vcGVuIiwic3RhZ2UiOiJzaWduLW9mZiIsInBheWxvYWQiOnsiZ2F0ZUlkIjoiNGFmZDYyMzQtZTFiZi00Y2U5LWJkZDctMTNiNjViZjdkZmE3IiwicHJvbXB0IjoiUmVsZWFzZSB0aGlzIGFuc3dlcj8iLCJvcHRpb25zIjpbIkFwcHJvdmUiLCJSZXF1ZXN0IGNoYW5nZXMiLCJTdG9wIl19LCJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiZXZlbnRJZCI6IjBkYWJlM2FjLTNhMjQtNGE5Yy1hN2Y4LTQ3OGIwYWUxODQzMyIsInNlcSI6OSwidGltZXN0YW1wIjoxNzk3NTg0NDEwfQ=="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "83",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "86",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 285000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED",
+   "workflowExecutionSignaledEventAttributes": {
+    "signalName": "gateAnswer",
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJnYXRlSWQiOiI0YWZkNjIzNC1lMWJmLTRjZTktYmRkNy0xM2I2NWJmN2RmYTciLCJvcHRpb25JbmRleCI6MH0="
+      }
+     ]
+    },
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "header": {}
+   }
+  },
+  {
+   "eventId": "87",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 285000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "88",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 285000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "87",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "10818"
+   }
+  },
+  {
+   "eventId": "89",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 287000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "87",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "90",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 284000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "85",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "91",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 287000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "85",
+    "startedEventId": "89",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "92",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 287000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 2
+   }
+  },
+  {
+   "eventId": "93",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 287000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "92",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "11204"
+   }
+  },
+  {
+   "eventId": "94",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 290000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "92",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "95",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 290000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "14",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiZ2F0ZV9jbG9zZWQiLCJzdGFnZSI6InNpZ24tb2ZmIiwicGF5bG9hZCI6eyJnYXRlSWQiOiI0YWZkNjIzNC1lMWJmLTRjZTktYmRkNy0xM2I2NWJmN2RmYTciLCJvcHRpb25JbmRleCI6MCwidGltZWRPdXQiOmZhbHNlfSwic2Vzc2lvbklkIjoic2Vzcy1yZWMiLCJ0dXJuSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImV2ZW50SWQiOiIzM2UzOWFkYS1lZmFhLTRmNGUtYjNlNS0wN2ZlZWFiZjlhOWMiLCJzZXEiOjEwLCJ0aW1lc3RhbXAiOjE3OTc1ODQ0MTB9"
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "93",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "96",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 290000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "95",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "97",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 291000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "95",
+    "startedEventId": "96",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "98",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 291000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "99",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 291000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "98",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "11995"
+   }
+  },
+  {
+   "eventId": "100",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 292000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "98",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "101",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 292000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "15",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoic3RhZ2VfdHJhbnNpdGlvbiIsInN0YWdlIjoiZG9uZSIsInNlc3Npb25JZCI6InNlc3MtcmVjIiwidHVybklkIjoidHVybi1yZXF1ZXN0LWNoYW5nZXMiLCJldmVudElkIjoiYTliZTYxNTctNzBhNC00NDNhLWJiNGQtZWVjN2I2MWYwOWE0Iiwic2VxIjoxMSwidGltZXN0YW1wIjoxNzk3NTg0NDEwfQ=="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "99",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "102",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 292000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "101",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "103",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 293000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "101",
+    "startedEventId": "102",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "104",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 293000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "105",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 293000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "104",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "12694"
+   }
+  },
+  {
+   "eventId": "106",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 294000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "104",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "107",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 294000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+   "activityTaskScheduledEventAttributes": {
+    "activityId": "16",
+    "activityType": {
+     "name": "sendProgressEvent"
+    },
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "header": {},
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0eXBlIjoiYWdlbnRfb3V0cHV0Iiwic3RhZ2UiOiJkb25lIiwicGF5bG9hZCI6eyJjb250ZW50IjoiZHJhZnQgMSJ9LCJzZXNzaW9uSWQiOiJzZXNzLXJlYyIsInR1cm5JZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiZXZlbnRJZCI6ImJiMGY2NDdhLWY3YTItNGY5Zi1iMjM4LWI3ZDUzMGRiZWQ0NSIsInNlcSI6MTIsInRpbWVzdGFtcCI6MTc5NzU4NDQxMH0="
+      }
+     ]
+    },
+    "scheduleToCloseTimeout": {
+     "seconds": "315360000"
+    },
+    "scheduleToStartTimeout": {
+     "seconds": "315360000"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "heartbeatTimeout": {},
+    "workflowTaskCompletedEventId": "105",
+    "retryPolicy": {
+     "initialInterval": {
+      "seconds": "1"
+     },
+     "backoffCoefficient": 2,
+     "maximumInterval": {
+      "seconds": "100"
+     },
+     "maximumAttempts": 1
+    }
+   }
+  },
+  {
+   "eventId": "108",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 294000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+   "activityTaskStartedEventAttributes": {
+    "scheduledEventId": "107",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "109",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 295000000
+   },
+   "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+   "activityTaskCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "YmluYXJ5L251bGw="
+       }
+      }
+     ]
+    },
+    "scheduledEventId": "107",
+    "startedEventId": "108",
+    "identity": "67842@Ronens-MacBook-Pro.local"
+   }
+  },
+  {
+   "eventId": "110",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 295000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "rec",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": {
+     "seconds": "10"
+    },
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "111",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 295000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "110",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "historySizeBytes": "13421"
+   }
+  },
+  {
+   "eventId": "112",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 297000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "110",
+    "identity": "67842@Ronens-MacBook-Pro.local",
+    "binaryChecksum": "@temporalio/worker@1.27.0+f1097204c89311291359fb84c858bd8a04fe194362b521b547499772b56560c8",
+    "sdkMetadata": {},
+    "meteringMetadata": {}
+   }
+  },
+  {
+   "eventId": "113",
+   "eventTime": {
+    "seconds": "1797584410",
+    "nanos": 297000000
+   },
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+   "workflowExecutionCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJ0YXNrSWQiOiJ0dXJuLXJlcXVlc3QtY2hhbmdlcyIsImNvbnRlbnQiOiJkcmFmdCAxIiwicmV2aWV3Ijp7InRhc2tJZCI6InR1cm4tcmVxdWVzdC1jaGFuZ2VzIiwiYXBwcm92ZWQiOnRydWUsIm5vdGVzIjoibm90ZXMgMCJ9LCJyZXdvcmtBdHRlbXB0cyI6MSwicmV2aWV3ZXJPdmVycnVsZWQiOmZhbHNlfQ=="
+      }
+     ]
+    },
+    "workflowTaskCompletedEventId": "111"
+   }
+  }
+ ]
+}

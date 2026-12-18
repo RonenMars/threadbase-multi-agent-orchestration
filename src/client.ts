@@ -14,9 +14,13 @@ import {
   pipelineWorkflow,
   stageQuery,
   userInputSignal,
+  stopSignal,
+  runStateQuery,
+  attemptOutputQuery,
+  latestRunQuery,
 } from './workflows';
 import type { UserInputSignal } from '@threadbase-sh/agent-types';
-import type { TurnInput } from './shared/types';
+import type { LatestRun, RunState, TurnInput } from './shared/types';
 
 let client: Client | undefined;
 
@@ -52,6 +56,33 @@ export async function startSession(sessionId: string): Promise<string> {
 export async function sendUserInput(sessionId: string, signal: UserInputSignal): Promise<void> {
   const c = await getClient();
   await c.workflow.getHandle(sessionWorkflowId(sessionId)).signal(userInputSignal, signal);
+}
+
+/**
+ * Stop one run of a session. A run that has ended, or a second stop, changes nothing.
+ * On a session without a flow it only drops a message still queued: a running turn goes on.
+ */
+export async function stopRun(sessionId: string, turnId: string): Promise<void> {
+  const c = await getClient();
+  await c.workflow.getHandle(sessionWorkflowId(sessionId)).signal(stopSignal, { turnId });
+}
+
+/** The session's latest run that ran a step and how it ended; null before the first. */
+export async function getLatestRun(sessionId: string): Promise<Pick<LatestRun, 'turnId' | 'ending'> | null> {
+  const c = await getClient();
+  return c.workflow.getHandle(sessionWorkflowId(sessionId)).query(latestRunQuery);
+}
+
+/** One run's steps, attempts, open card and ending. Readable after the run closed, while Temporal keeps it. */
+export async function getRunState(turnId: string): Promise<RunState> {
+  const c = await getClient();
+  return c.workflow.getHandle(`turn-${turnId}`).query(runStateQuery);
+}
+
+/** One attempt's output; null when that attempt left none. */
+export async function getAttemptOutput(turnId: string, step: string, attempt: number): Promise<string | null> {
+  const c = await getClient();
+  return c.workflow.getHandle(`turn-${turnId}`).query(attemptOutputQuery, step, attempt);
 }
 
 /** Cancel a session (cleanly ends the orchestrator workflow). */

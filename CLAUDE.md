@@ -9,6 +9,12 @@ Milestone-level release notes live in `docs/release-notes/YYYY-MM-DD-<milestone>
 
 When a milestone is ready to merge, invoke the project-local `write-release-notes` skill (at `.claude/skills/write-release-notes/`) to draft them. Add the `milestone` label to the merge PR — a GitHub Action will post a reminder if release notes are not present.
 
+## Changing workflow code that has shipped
+
+Runs of the released code may be open on a worker when a new one deploys, and Temporal replays them against the new code.
+A change to `src/engine/flow.ts`, `src/threadbase/flow-run.ts` or the session workflow (`src/threadbase/orchestrator.ts`) that alters the commands a workflow issues (activities, timers, child workflows, signals sent, continue-as-new) goes behind `patched('<id>')` or a new optional input field.
+`test/workflows/replay.test.ts` replays the histories in `test/fixtures/`; record new ones with `npx tsx scripts/record-history.ts <scenario>` when a path has none.
+
 ## Merging PRs — Rebase + Squash, Linear History
 
 Keep `main` a straight line — one commit per PR, no merge commits. Every PR follows the same two operations, in this order:

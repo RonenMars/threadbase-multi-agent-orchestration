@@ -1,0 +1,48 @@
+# The flow a session runs when its start names none: a worker, a reviewer that
+# can send the work back twice, and a sign-off by a person.
+#
+# A flow is one file in this directory, named <name>.yaml. Point FLOWS_DIR at
+# another directory to swap the whole set. Files are read again at each session
+# start and each catalogue read, so adding or editing one needs no restart.
+#
+#   steps:          run in order. Each has an id and, by its fields, one kind:
+#     agent         role, optional instructions. Runs the role.
+#     check         role, onReject { backTo, max }. The role approves the work
+#                   or sends it back to the agent step `backTo` names, at most
+#                   `max` times. After that a person is asked what to do;
+#                   onLimit replaces that card's question, options and limit.
+#     decision      question, options. Asks a person.
+#   options:        label, and action: continue | continue-skip-decisions |
+#                   retry | retry-stronger | stop
+#   timeout, onTimeout:
+#                   how long a card waits, and the option it takes after that
+
+name: default
+version: 1
+description: A worker answers, a reviewer checks the answer, and you sign it off.
+steps:
+  - id: write
+    role: weaver
+
+  - id: review
+    role: burler
+    onReject: { backTo: write, max: 2 }
+    onLimit:
+      question: The reviewer still rejects this answer after 2 reworks. What now?
+      options:
+        - { label: Accept anyway, action: continue-skip-decisions }
+        - { label: Retry on a stronger model, action: retry-stronger }
+        - { label: Stop, action: stop }
+      # Accepting an unanswered card would overrule the reviewer silently, so it stops.
+      timeout: 12 hours
+      onTimeout: 2
+
+  - id: sign-off
+    question: Release this answer?
+    options:
+      - { label: Approve, action: continue }
+      - { label: Request changes, action: retry }
+      - { label: Stop, action: stop }
+    # An unanswered card approves, as the automatic sign-off always did.
+    timeout: 12 hours
+    onTimeout: 0
