@@ -38,12 +38,7 @@ export interface Result {
   reworkAttempts: number;
 }
 
-import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind, UserInputSignal } from '@threadbase-sh/agent-types';
-
-/** The `userInput` signal. A rerun button sends `rerun` with the turn id of the run it refers to, and no new message. */
-export interface RunInput extends UserInputSignal {
-  rerun?: { choice: 'start' | 'continue'; runId: string };
-}
+import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind } from '@threadbase-sh/agent-types';
 
 /**
  * Per-turn child workflow input. The orchestrator passes this when starting a

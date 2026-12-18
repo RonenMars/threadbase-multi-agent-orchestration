@@ -10,7 +10,7 @@ A multi-agent session can now follow a flow: a list of agent, check and decision
 The session names the flow when it starts (or carries a definition a person built), and each message then runs as a `flowRunWorkflow` child that moves through the steps, sends work back when a check rejects it, and asks a person on a card at each decision.
 Two flows ship: `default`, which is today's weaver → burler → sign-off as a flow, and `build-feature`, which writes a spec for the person to approve before it designs, builds, reviews and verifies the work.
 Sessions that name no flow run the old pipeline unchanged.
-The wire types come from `@threadbase-sh/agent-types` 1.2.0, which adds the definition types, the validator and the `flow`, `step` and `ending` event fields.
+The wire types come from `@threadbase-sh/agent-types` 1.3.0: 1.2.0 added the definition types, the validator and the `flow`, `step` and `ending` event fields, and 1.3.0 adds the `rerun` field on the `userInput` signal, caps on a flow's name, version and label languages, and the recorded run.
 
 ## Why it matters
 
@@ -43,7 +43,7 @@ Every event now says which flow and step it belongs to and which attempt it is, 
 
 ## Operator-facing details
 
-- **Deploy order:** release agent-types 1.2.0 first (done), then this worker **on every host**, then the streamer, then the app.
+- **Deploy order:** release agent-types 1.3.0 first (done), then this worker **on every host**, then the streamer, then the app.
   The streamer sends `flow: "default"` to any worker, and any other flow only after a catalogue read has succeeded, so a streamer that lands first does not strand runs.
 - **Rollback:** roll the worker back only after ending every open multi-agent session (see "Ending orphaned sessions" in the README).
   An older worker cannot replay a flow run, so a session left open across a rollback fails its workflow task.
@@ -64,7 +64,7 @@ Every event now says which flow and step it belongs to and which attempt it is, 
 - **Unit and workflow tests** — the send-back loop, the flow run, stop and endings, run state, continue from a step, continue-as-new with a flow, the catalogue, and the flow files against `roles.yaml`.
 - **Parity** — `default` run through the flow loop emits the old pipeline's events in the same order, apart from the new fields. The one difference: after "Request changes" the reviewer checks the new answer before the sign-off card reopens.
 - **Replay** — three new Temporal histories (`test/fixtures/flow-*.json`: a run with a send-back and an answered decision, a stopped run, and a session carrying a flow) replay beside the eight recorded from the old pipeline.
-- **Recorded run** — `scripts/record-run.ts` records a `build-feature` run (review and verify each send the work back once, the spec card is approved) for agent-types to publish as `fixtures/build-feature-run.json`; `test/record-run.test.ts` checks every event against the 1.2.0 type and that a second recording differs only in ids and times.
+- **Recorded run** — `scripts/record-run.ts` records a `build-feature` run (review and verify each send the work back once, the spec card is approved) that agent-types 1.3.0 publishes as `fixtures/build-feature-run.json`; `test/record-run.test.ts` checks every event against the published type and that a second recording differs only in ids and times.
 - **Integration tests** — unchanged: the installed streamer (1.151.0) drops the flow fields, so `test/integration/` covers sessions without a flow.
 
 ## Breaking changes
@@ -76,7 +76,6 @@ Every new start field and signal field is optional, and a session without a flow
 
 See [`docs/ROADMAP.md`](../ROADMAP.md) for sequencing.
 
-- **Publishing the recorded run** — `fixtures/build-feature-run.json` ships in the next agent-types release, with the `rerun` input type (which replaces the local `RunInput` field here) and caps on flow names, versions and labels in the validator.
 - **Agent questions** — `mayAsk` is listed in the catalogue, but no step asks a person anything mid-step yet (plan unit U24).
 - **A `tests` step** — no shipped role can run tests; `build-feature` checks the work by reading it.
 

@@ -5,10 +5,10 @@
 // re-declaration in two places would be a sneaky bug.
 
 import { defineQuery, defineSignal } from '@temporalio/workflow';
-import type { GateAnswerSignal } from '@threadbase-sh/agent-types';
-import type { LatestRun, RunInput, RunState } from '../shared/types';
+import type { GateAnswerSignal, UserInputSignal } from '@threadbase-sh/agent-types';
+import type { LatestRun, RunState } from '../shared/types';
 
-export const userInputSignal = defineSignal<[RunInput]>('userInput');
+export const userInputSignal = defineSignal<[UserInputSignal]>('userInput');
 
 /** A human's answer to an open gate, sent to the turn's own child workflow (`turn-<turnId>`). */
 export const gateAnswerSignal = defineSignal<[GateAnswerSignal]>('gateAnswer');

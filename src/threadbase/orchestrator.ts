@@ -24,10 +24,10 @@ import {
   allHandlersFinished,
   continueAsNew,
 } from '@temporalio/workflow';
-import type { FlowDefinition, ProgressEvent } from '@threadbase-sh/agent-types';
+import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import type * as agentActivities from '../activities/agents';
 import type { Resolved } from '../flows';
-import type { LatestRun, RunInput } from '../shared/types';
+import type { LatestRun } from '../shared/types';
 import { fit, flowRef } from './flow';
 import { flowRunWorkflow } from './flow-run';
 import { size } from '../engine/flow';
@@ -66,7 +66,7 @@ const MAX_HISTORY_EVENTS = 500;
 /** The second start argument. Continue-as-new carries it to the next run. */
 export interface OrchestratorOptions {
   /** Inputs still waiting. Each already got its `queued` event. Set only by continue-as-new. */
-  queue?: RunInput[];
+  queue?: UserInputSignal[];
   /** The session's project directory. agent-sdk roles work in it; without it they run as text. */
   projectPath?: string;
   /** The name of the flow this session runs. Without `flow` or `definition` it runs `pipelineWorkflow`. */
@@ -86,7 +86,7 @@ export interface OrchestratorOptions {
  *                   Older streamers start with `[sessionId]` alone.
  */
 export async function orchestratorWorkflow(sessionId: string, opts?: OrchestratorOptions): Promise<void> {
-  const queue: RunInput[] = opts?.queue ?? [];
+  const queue: UserInputSignal[] = opts?.queue ?? [];
   const projectPath = opts?.projectPath;
   let turnsThisRun = 0;
   let currentTurnId: string | undefined;
@@ -102,7 +102,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
   setHandler(queueDepthQuery, () => queue.length);
   setHandler(latestRunQuery, () => (latest ? { turnId: latest.turnId, ending: latest.ending } : null));
 
-  setHandler(userInputSignal, async (sig: RunInput) => {
+  setHandler(userInputSignal, async (sig: UserInputSignal) => {
     queue.push(sig);
     const willBeQueued = currentTurnId !== undefined || queue.length > 1;
     log.info('userInput signal received', {
