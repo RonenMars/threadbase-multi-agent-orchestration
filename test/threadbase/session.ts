@@ -63,11 +63,11 @@ export interface Fakes {
 
 export type Session = Awaited<ReturnType<typeof open>>;
 
-async function open(env: TestWorkflowEnvironment, taskQueue: string, events: ProgressEvent[], definition: FlowDefinition) {
+async function open(env: TestWorkflowEnvironment, taskQueue: string, events: ProgressEvent[], definition: FlowDefinition | null) {
   const handle = await env.client.workflow.start('orchestratorWorkflow', {
     taskQueue,
     workflowId: `session-${nanoid(6)}`,
-    args: ['sess-run', { definition }],
+    args: ['sess-run', definition ? { definition } : {}],
   });
   const of = (turnId: string) => events.filter((e) => e.turnId === turnId);
   const ended = (turnId: string) =>
@@ -109,7 +109,8 @@ export async function withSession(
   env: TestWorkflowEnvironment,
   fakes: Fakes,
   body: (s: Session) => Promise<void>,
-  definition: FlowDefinition = BUILD_FEATURE,
+  /** `null` starts a session without a flow, which runs today's pipeline. */
+  definition: FlowDefinition | null = BUILD_FEATURE,
 ): Promise<void> {
   const rolesFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'roles-')), 'roles.yaml');
   writeFileSync(rolesFile, ['spec-writer', 'developer', 'reviewer', 'tester'].map((n) => `${n}:\n  model: m\n`).join(''));

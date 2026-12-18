@@ -35,10 +35,12 @@ phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ thi
   After a send-back the run moves forward again through every step after the one it returned to.
 - **A check that has used its send-backs** asks "What now?": Try again, Continue anyway, Retry on a stronger model, or Stop.
   A decision card with no `onTimeout` stops the run after its timeout, 24 hours by default.
+  An `onTimeout` that tries again does so once a run; the next timeout of that card stops the run.
 - **Events name their flow and step.** Each event carries `flow`, `step` (id, label, kind, position, attempt, role), and the last one `ending`: `finished`, `stopped` or `failed`.
   `stage` keeps the values an older app knows: an agent step is `processing`, then `rework`; a check is `review`; a decision is `sign-off`.
 - **`stop` on the session** (`{ turnId }`) stops that run, or drops the message if no run has taken it yet.
   A stopped run ends through its own code, so its state stays readable.
+  On a session without a flow, `stop` only drops a queued message; the turn already running goes on.
 - **A message after a stopped or failed run** first asks whether to start from the beginning or continue from the step it ended at; continuing passes the earlier steps' outputs on and gives the message to the first agent step as notes.
   A rerun button sends `rerun: { choice, runId }` with no new message and gets no card.
 - **Queries:** `runState` on `turn-<turnId>` returns the steps, attempts, open card and ending; `attemptOutput(step, attempt)` one attempt's output; `latestRun` on the session the latest run's id and ending.

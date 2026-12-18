@@ -116,6 +116,35 @@ describe('a stop', () => {
     });
   });
 
+  it('on a session without a flow drops a queued message and leaves the running turn alone', async () => {
+    let release!: () => void;
+    const held = new Promise<string>((r) => (release = () => r('woven')));
+    let started = false;
+    const weaver = async () => {
+      started = true;
+      return held;
+    };
+    await withSession(env, { agent: { weaver } }, async (s) => {
+      const running = await s.send();
+      await s.until(() => started, 'the weaver to start');
+      const queued = await s.send();
+      await s.until(() => s.of(queued).some((e) => e.stage === 'queued'), 'the second message to queue');
+
+      await s.stop(queued);
+      await s.until(() => s.ended(queued), 'the queued message to end');
+      expect(s.of(queued).filter((e) => e.stage !== 'queued').map((e) => [e.type, e.ending, e.flow])).toEqual([
+        ['agent_output', 'stopped', undefined],
+      ]);
+
+      await s.stop(running);
+      release();
+      await s.answer(running, 'Approve');
+      await s.idle(running);
+      expect(s.of(running).filter((e) => e.type === 'agent_output' && e.stage === 'done')).toHaveLength(1);
+      expect(endings(s.of(running))).not.toContain('stopped');
+    }, null);
+  });
+
   it('drops a carried message when the stop arrives with the session start', async () => {
     await withSession(env, {}, async (s) => {
       const { taskQueue } = await s.handle.describe();

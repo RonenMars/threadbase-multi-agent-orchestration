@@ -58,7 +58,10 @@ export async function sendUserInput(sessionId: string, signal: UserInputSignal):
   await c.workflow.getHandle(sessionWorkflowId(sessionId)).signal(userInputSignal, signal);
 }
 
-/** Stop one run of a session. A run that has ended, or a second stop, changes nothing. */
+/**
+ * Stop one run of a session. A run that has ended, or a second stop, changes nothing.
+ * On a session without a flow it only drops a message still queued: a running turn goes on.
+ */
 export async function stopRun(sessionId: string, turnId: string): Promise<void> {
   const c = await getClient();
   await c.workflow.getHandle(sessionWorkflowId(sessionId)).signal(stopSignal, { turnId });
