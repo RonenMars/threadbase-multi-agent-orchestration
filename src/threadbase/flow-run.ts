@@ -4,16 +4,27 @@
 // the send-back loop and reports each as progress events. It stands beside
 // `pipelineWorkflow`, which sessions without a flow keep using unchanged.
 
-import { ApplicationFailure, condition, log, proxyActivities, proxyLocalActivities, setHandler, uuid4 } from '@temporalio/workflow';
+import {
+  ActivityFailure,
+  ApplicationFailure,
+  CancellationScope,
+  condition,
+  isCancellation,
+  log,
+  proxyActivities,
+  proxyLocalActivities,
+  setHandler,
+  uuid4,
+} from '@temporalio/workflow';
 import type { Duration } from '@temporalio/common';
 import type { ProgressEvent, RunEnding } from '@threadbase-sh/agent-types';
-import { AnswerInbox, runFlow, size, type Step } from '../engine/flow';
+import { AnswerInbox, runFlow, size, type FlowEvent, type Step } from '../engine/flow';
 import type * as agentActivities from '../activities/agents';
-import type { AgentCall, FlowRunInput } from '../shared/types';
+import type { AgentCall, FlowRunInput, RunState } from '../shared/types';
 import { createSeq } from '../workflows/eventSeq';
-import { agentContext, checkDraft, fit, toProgress, toSteps } from './flow';
+import { agentContext, checkDraft, fit, flowRef, kindOf, stepRef, toProgress, toSteps } from './flow';
 import type * as progressActivities from './progress';
-import { gateAnswerSignal, stageQuery } from './signals';
+import { attemptOutputQuery, gateAnswerSignal, runStateQuery, stageQuery, stopSignal } from './signals';
 import type { ProgressPartial } from './stages';
 
 // The same activity tiers as `pipelineWorkflow`.
@@ -36,6 +47,9 @@ const { sendProgressEvent } = proxyActivities<typeof progressActivities>({
   retry: { maximumAttempts: 1 }, // helper has its own retry window
 });
 
+/** The activities that run a step; their failure past the retries fails the step, not the run's code. */
+const STEP_ACTIVITIES = ['processTask', 'reviewTask'];
+
 export interface FlowRunResult {
   taskId: string; // same as turnId
   content: string;
@@ -46,13 +60,42 @@ export interface FlowRunResult {
 
 export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResult> {
   const { sessionId, turnId, prompt, conversationHistory, projectPath, definition, leftOut = 0 } = input;
-  const flow = { name: definition.name, ...(definition.version !== undefined ? { version: definition.version } : {}) };
+  const flow = flowRef(definition);
 
   let stage = 'processing';
   setHandler(stageQuery, () => stage);
   const inbox = new AnswerInbox();
   setHandler(gateAnswerSignal, (answer) => {
     if (!inbox.answer(answer)) log.info('gate answer dropped', { sessionId, turnId, gateId: answer.gateId });
+  });
+
+  // Run state, kept from the loop's events and read back by query, also after the run closed.
+  const state: RunState = {
+    flow,
+    steps: definition.steps.map((s) => ({
+      id: s.id,
+      ...(s.label === undefined ? {} : { label: s.label }),
+      kind: kindOf(s),
+      ...(s.role ? { role: s.role } : {}),
+    })),
+    attempts: [],
+    overruled: [],
+  };
+  const outputs = new Map<string, string>(); // by JSON of [step id, attempt]
+  let card: Extract<FlowEvent, { kind: 'gate_open' }> | undefined;
+  const running = () => [...state.attempts].reverse().find((a) => a.status === 'running');
+  setHandler(runStateQuery, () => state);
+  setHandler(attemptOutputQuery, (step, attempt) => outputs.get(JSON.stringify([step, attempt])) ?? null);
+
+  // A stop cancels the loop's scope; the run then sends its last events and
+  // returns, so it closes as completed. A session cancel is no stop: it ends the run as cancelled.
+  const scope = new CancellationScope();
+  let stopping = false;
+  let finishing = false; // the loop is sending its last events: too late to stop
+  setHandler(stopSignal, () => {
+    if (stopping || finishing) return;
+    stopping = true;
+    scope.cancel();
   });
 
   // The roles file may have changed since the session read its flow.
@@ -86,7 +129,69 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     for (const partial of toProgress(definition, { kind: 'output', ...event, content: out.note })) await send(partial);
   }
 
-  const result = await runFlow(toSteps(definition), {
+  async function emit(event: FlowEvent): Promise<void> {
+    const at = 'step' in event ? [...state.attempts].reverse().find((a) => a.step === event.step.id && a.attempt === event.attempt) : undefined;
+    switch (event.kind) {
+      case 'started':
+        state.attempts.push({
+          step: event.step.id,
+          attempt: event.attempt,
+          status: 'running',
+          ...(event.sentBackBy === undefined ? {} : { sentBackBy: event.sentBackBy, notes: event.notes }),
+        });
+        break;
+      case 'output':
+        at!.status = 'done';
+        if (event.approved !== undefined) at!.approved = event.approved;
+        outputs.set(JSON.stringify([event.step.id, event.attempt]), event.content);
+        break;
+      case 'gate_open':
+        card = event;
+        state.card = { step: event.step.id, attempt: event.attempt, gateId: event.gateId, question: event.question, options: event.options.map((o) => o.label) };
+        break;
+      case 'gate_closed': {
+        const action = card?.options[event.optionIndex]?.action;
+        if (event.step.kind === 'check' && action?.startsWith('continue') && !state.overruled.includes(event.step.id)) {
+          state.overruled.push(event.step.id);
+        }
+        if (event.step.kind === 'decision') at!.status = 'done';
+        card = undefined;
+        delete state.card;
+        break;
+      }
+      case 'finished':
+        finishing = true;
+        state.ending = event.ending;
+        break;
+    }
+    for (const partial of toProgress(definition, event)) await send(partial);
+  }
+
+  /** After a stop: closes the open card, marks the step cut short, and sends the last events. */
+  async function stopped(): Promise<RunEnding> {
+    const open = card;
+    const cut = running();
+    if (cut) cut.status = 'stopped';
+    if (open) {
+      const optionIndex = open.options.findIndex((o) => o.action === 'stop');
+      await emit({ kind: 'gate_closed', step: open.step, attempt: open.attempt, gateId: open.gateId, optionIndex, timedOut: false });
+    }
+    const at = open?.step.id ?? cut?.step ?? definition.steps[0].id;
+    await emit({ kind: 'finished', content: '', ending: 'stopped', overruled: state.overruled, stoppedAt: at });
+    return 'stopped';
+  }
+
+  /** After a step failed past its retries: names it in the run's last event. */
+  async function failed(err: ActivityFailure): Promise<RunEnding> {
+    const at = running()!;
+    at.status = 'failed';
+    state.ending = 'failed';
+    const reason = `Step "${at.step}" failed: ${err.cause?.message ?? err.message}`;
+    await send({ type: 'terminal_failure', ending: 'failed', step: stepRef(definition, at.step, at.attempt), payload: { reason } });
+    return 'failed';
+  }
+
+  const loop = () => runFlow(toSteps(definition), {
     async agent(step, { attempt, earlier, previous, notes, stronger }) {
       const own = instructions(step.id);
       const fixed = [prompt, own, previous, notes].reduce((n, part) => n + size(part ?? ''), 0);
@@ -121,11 +226,22 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     canEscalate: (role) => escalationAvailable(role),
     newId: () => uuid4(),
     wait: (ready, timeout) => condition(ready, timeout as Duration),
-    async emit(event) {
-      for (const partial of toProgress(definition, event)) await send(partial);
-    },
+    emit,
   }, inbox);
 
+  let result: { content: string; ending: RunEnding };
+  try {
+    result = await scope.run(loop);
+  } catch (err) {
+    if (stopping && isCancellation(err)) {
+      result = { content: '', ending: await stopped() };
+    } else if (err instanceof ActivityFailure && !isCancellation(err) && STEP_ACTIVITIES.includes(err.activityType)) {
+      result = { content: '', ending: await failed(err) };
+    } else {
+      throw err;
+    }
+  }
+
   log.info('run ended', { sessionId, turnId, flow: flow.name, ending: result.ending });
-  return { taskId: turnId, content: result.content, ending: result.ending, overruled: result.overruled };
+  return { taskId: turnId, content: result.content, ending: result.ending, overruled: state.overruled };
 }

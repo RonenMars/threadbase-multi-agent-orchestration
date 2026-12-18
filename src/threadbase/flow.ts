@@ -4,11 +4,11 @@
 // progress events a run emits, the text each role receives, and the size that
 // text has to fit. Pure, so the run workflow and the tests share it.
 
-import type { ConversationTurn, FlowDefinition, FlowStep, Stage, StepKind, StepRef } from '@threadbase-sh/agent-types';
+import type { ConversationTurn, FlowDefinition, FlowRef, FlowStep, Stage, StepKind, StepRef } from '@threadbase-sh/agent-types';
 import { cut, size, type FlowEvent, type Output, type Step } from '../engine/flow';
 import type { ProgressPartial } from './stages';
 
-const kindOf = (step: FlowStep): StepKind => step.kind ?? (step.onReject ? 'check' : step.options ? 'decision' : 'agent');
+export const kindOf = (step: FlowStep): StepKind => step.kind ?? (step.onReject ? 'check' : step.options ? 'decision' : 'agent');
 
 /** The steps of a validated definition, as the loop runs them. */
 export function toSteps(definition: FlowDefinition): Step[] {
@@ -39,17 +39,8 @@ export function toProgress(definition: FlowDefinition, event: FlowEvent): Progre
       { type: 'agent_output', stage: 'done', ending: event.ending, payload: { content, reviewerOverruled: overruled || undefined } },
     ];
   }
-  const position = definition.steps.findIndex((s) => s.id === event.step.id) + 1;
-  const from = definition.steps[position - 1];
-  const kind = kindOf(from);
-  const step: StepRef = {
-    id: from.id,
-    label: from.label ?? from.id,
-    kind,
-    position,
-    attempt: event.attempt,
-    ...(from.role ? { role: from.role } : {}),
-  };
+  const step = stepRef(definition, event.step.id, event.attempt);
+  const kind = step.kind;
   const again = kind === 'agent' && event.attempt > 1;
   const stage: Stage = kind === 'check' ? 'review' : kind === 'decision' ? 'sign-off' : again ? 'rework' : 'processing';
   const base = { stage, ...(again ? { reworkAttempt: event.attempt - 1 } : {}), step };
@@ -75,6 +66,23 @@ export function toProgress(definition: FlowDefinition, event: FlowEvent): Progre
     case 'gate_closed':
       return [{ type: 'gate_closed', ...base, payload: { gateId: event.gateId, optionIndex: event.optionIndex, timedOut: event.timedOut } }];
   }
+}
+
+/** How an event names the flow. */
+export const flowRef = (d: FlowDefinition): FlowRef => ({ name: d.name, ...(d.version !== undefined ? { version: d.version } : {}) });
+
+/** How an event names one attempt of a step. */
+export function stepRef(definition: FlowDefinition, id: string, attempt: number): StepRef {
+  const position = definition.steps.findIndex((s) => s.id === id) + 1;
+  const from = definition.steps[position - 1];
+  return {
+    id: from.id,
+    label: from.label ?? from.id,
+    kind: kindOf(from),
+    position,
+    attempt,
+    ...(from.role ? { role: from.role } : {}),
+  };
 }
 
 const join = (parts: string[]) => parts.filter(Boolean).join('\n\n');

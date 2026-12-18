@@ -84,6 +84,8 @@ describe('orchestratorWorkflow with a project path', () => {
       await s.signal('t1');
       while (!s.done('t1')) await sleep(50);
       await s.handle.cancel();
+      // Closing the session waits for its run, so the next test can reuse the turn id.
+      await s.handle.result().catch(() => undefined);
     });
 
     expect(s.calls).toEqual([
@@ -106,6 +108,7 @@ describe('orchestratorWorkflow with a project path', () => {
       await s.signal('t1');
       while (!s.done('t1')) await sleep(50);
       await s.handle.cancel();
+      await s.handle.result().catch(() => undefined);
     });
 
     expect(s.calls).toEqual([
@@ -128,6 +131,7 @@ describe('orchestratorWorkflow with a project path', () => {
       await s.signal('t2');
       while (!s.done('t2')) await sleep(50);
       await s.handle.cancel();
+      await s.handle.result().catch(() => undefined);
     });
 
     // One rework: the weaver runs twice, but the note shows once.
@@ -146,6 +150,7 @@ describe('orchestratorWorkflow with a project path', () => {
       for (const t of turnIds) await s.signal(t);
       while (!s.done(turnIds.at(-1)!)) await sleep(50);
       await s.handle.cancel();
+      await s.handle.result().catch(() => undefined);
     });
 
     const first: History = await env.client.workflow.getHandle(s.handle.workflowId, s.handle.firstExecutionRunId).fetchHistory();

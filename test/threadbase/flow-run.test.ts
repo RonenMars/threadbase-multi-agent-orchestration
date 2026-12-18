@@ -8,6 +8,9 @@ import { copyFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { WorkflowHandle } from '@temporalio/client';
+import { defaultPayloadConverter } from '@temporalio/common';
+import { temporal } from '@temporalio/proto';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import { nanoid } from 'nanoid';
@@ -111,6 +114,7 @@ async function run({ options, messages = [{}], answers = [], verdicts = {}, esca
   });
   let open = false;
   let continued = false;
+  let firstRunId = '';
   const workflowId = `session-${nanoid(6)}`;
   await worker.runUntil(async () => {
     const session = await env.client.workflow.start('orchestratorWorkflow', {
@@ -148,14 +152,29 @@ async function run({ options, messages = [{}], answers = [], verdicts = {}, esca
       // Waiting on the run's result lets the test clock skip to a card's time limit.
       if (!ended()) await env.client.workflow.getHandle(`turn-${turnId}`).result();
       // Wait for the session to be idle: ending it with an activity in flight stops the test clock from skipping in later tests.
-      while (!ended() || (await session.query('stage')) !== 'idle') await new Promise((r) => setTimeout(r, 20));
+      while (!ended() || !(await idle(session))) await new Promise((r) => setTimeout(r, 20));
     }
     const described = await session.describe();
     open = described.status.name === 'RUNNING';
-    continued = described.runId !== session.firstExecutionRunId;
+    firstRunId = session.firstExecutionRunId;
+    continued = described.runId !== firstRunId;
     await session.terminate();
   });
-  return { events, calls, reviews, open, continued, workflowId };
+  return { events, calls, reviews, open, continued, workflowId, firstRunId };
+}
+
+const { EventType } = temporal.api.enums.v1;
+
+/**
+ * Whether the session waits for its next message: no step or child pending, and its last workflow task done.
+ * Read from the server, not by query: a query that reaches the session as it continues as new
+ * goes unanswered, and stops the test clock from skipping.
+ */
+async function idle(session: WorkflowHandle): Promise<boolean> {
+  const { raw } = await session.describe();
+  if (raw.pendingActivities!.length || raw.pendingChildren!.length) return false;
+  const types = (await session.fetchHistory()).events!.map((e) => e.eventType);
+  return types.lastIndexOf(EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED) > types.lastIndexOf(EventType.EVENT_TYPE_WORKFLOW_TASK_SCHEDULED);
 }
 
 const trace = (events: ProgressEvent[]) =>
@@ -405,7 +424,7 @@ describe('a check that has instructions', () => {
 describe('a session that continues as new', () => {
   it('keeps the flow it read at its start, though the file has gone since', async () => {
     files();
-    const { events, calls, continued } = await run({
+    const { events, calls, continued, workflowId, firstRunId } = await run({
       options: { flow: 'fix-website' },
       messages: Array.from({ length: 22 }, (_, i) =>
         i === 1 ? { before: () => rmSync(path.join(process.env.FLOWS_DIR!, 'fix-website.yaml')) } : {},
@@ -416,6 +435,13 @@ describe('a session that continues as new', () => {
     expect(failures(events)).toEqual([]);
     expect(events.filter((e) => e.ending === 'finished')).toHaveLength(22);
     expect(calls.slice(-2).map((c) => c.call.role)).toEqual(['spec-writer', 'developer']);
+
+    // The session carries its latest run's ending into its next run.
+    const first = await env.client.workflow.getHandle(workflowId, firstRunId).fetchHistory();
+    const cont = first.events!.at(-1)!.workflowExecutionContinuedAsNewEventAttributes!;
+    const [, carried] = cont.input!.payloads!.map((p) => defaultPayloadConverter.fromPayload(p));
+    const ended = events.filter((e) => e.ending === 'finished');
+    expect(carried).toMatchObject({ latest: { turnId: ended[19].turnId, ending: 'finished' } });
   }, 60_000);
 });
 

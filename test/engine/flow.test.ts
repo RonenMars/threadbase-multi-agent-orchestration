@@ -118,6 +118,21 @@ describe('runFlow: send-backs', () => {
     });
   });
 
+  it('says on a step\'s start which step sent it back and with what notes', async () => {
+    const { events } = await run([...buildFeature, signOff], {
+      verdicts: { review: [false] },
+      answers: [{ option: 1, text: 'shorter' }, 0],
+    });
+    const starts = events.filter((e) => e.kind === 'started' && e.step.id === 'dev');
+    expect(starts).toEqual([
+      { kind: 'started', step: buildFeature[1], attempt: 1 },
+      { kind: 'started', step: buildFeature[1], attempt: 2, sentBackBy: 'review', notes: 'review notes 1' },
+      { kind: 'started', step: buildFeature[1], attempt: 3, sentBackBy: 'sign-off', notes: 'shorter' },
+    ]);
+    // A step that runs for the first time after a send-back was not sent back.
+    expect(events.find((e) => e.kind === 'started' && e.step.id === 'tests')).toEqual({ kind: 'started', step: buildFeature[3], attempt: 1 });
+  });
+
   it('AE2: a later check sends back past an approved one, and each check keeps its own count', async () => {
     // review: reject, approve, reject, reject. tests: reject once.
     const { calls, agentInputs, opened } = await run(buildFeature, {

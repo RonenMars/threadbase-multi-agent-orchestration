@@ -10,6 +10,8 @@ import {
   condition,
   uuid4,
   executeChild,
+  startChild,
+  type ChildWorkflowHandle,
   proxyLocalActivities,
   ApplicationFailure,
   ChildWorkflowFailure,
@@ -24,7 +26,8 @@ import {
 import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import type * as agentActivities from '../activities/agents';
 import type { Resolved } from '../flows';
-import { fit } from './flow';
+import type { LatestRun } from '../shared/types';
+import { fit, flowRef } from './flow';
 import { flowRunWorkflow } from './flow-run';
 import { size } from '../engine/flow';
 
@@ -33,6 +36,8 @@ import {
   userInputSignal,
   stageQuery,
   queueDepthQuery,
+  stopSignal,
+  latestRunQuery,
 } from './signals';
 import { turnWorkflow } from '../workflows/turn';
 import { pipelineWorkflow } from './pipeline';
@@ -69,6 +74,8 @@ export interface OrchestratorOptions {
   definition?: FlowDefinition;
   /** Set by continue-as-new: what `flow` or `definition` resolved to when the session started. */
   resolved?: Resolved;
+  /** Set by continue-as-new: the latest run that started, and how it ended. */
+  latest?: LatestRun;
 }
 
 /**
@@ -83,11 +90,14 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
   let turnsThisRun = 0;
   let currentTurnId: string | undefined;
   let stage: string = 'thinking';
+  let latest = opts?.latest;
+  let child: ChildWorkflowHandle<typeof flowRunWorkflow> | undefined;
 
   log.info('orchestrator session started', { sessionId });
 
   setHandler(stageQuery, () => currentTurnId ? stage : 'idle');
   setHandler(queueDepthQuery, () => queue.length);
+  setHandler(latestRunQuery, () => latest ?? null);
 
   setHandler(userInputSignal, async (sig: UserInputSignal) => {
     queue.push(sig);
@@ -114,6 +124,38 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
         timestamp: nowSeconds(),
       };
       await sendProgressEvent(ev);
+    }
+  });
+
+  // A stop for a message still queued drops it and ends its turn here, as no
+  // run will. A stop for the running run goes to it once it has started. Any
+  // other stop, such as one for a run that ended, changes nothing.
+  setHandler(stopSignal, async ({ turnId }) => {
+    const at = queue.findIndex((q) => q.turnId === turnId);
+    if (at >= 0) {
+      queue.splice(at, 1);
+      log.info('queued message stopped', { sessionId, turnId });
+      await sendProgressEvent({
+        sessionId,
+        turnId,
+        eventId: uuid4(),
+        seq: 0,
+        type: 'agent_output',
+        stage: 'done',
+        ending: 'stopped',
+        ...(resolved && 'definition' in resolved ? { flow: flowRef(resolved.definition) } : {}),
+        timestamp: nowSeconds(),
+        payload: { content: 'Stopped before it started.' },
+      });
+      return;
+    }
+    const workflowId = `turn-${turnId}`;
+    await condition(() => child?.workflowId === workflowId || currentTurnId !== turnId);
+    if (child?.workflowId !== workflowId) return;
+    try {
+      await child.signal(stopSignal, { turnId });
+    } catch (err) {
+      log.info('stop not delivered: the run has ended', { sessionId, turnId, err: String(err) });
     }
   });
 
@@ -155,6 +197,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
           queue,
           ...(projectPath ? { projectPath } : {}),
           ...(resolved ? { resolved } : {}),
+          ...(latest ? { latest } : {}),
         });
       }
       await condition(() => queue.length > 0);
@@ -175,7 +218,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
         }
         if (resolved) {
           const fitted = fit(sig.conversationHistory, [], size(sig.prompt) + size(JSON.stringify(resolved.definition)));
-          await executeChild(flowRunWorkflow, {
+          child = await startChild(flowRunWorkflow, {
             workflowId: `turn-${sig.turnId}`,
             args: [{
               sessionId,
@@ -187,6 +230,8 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
               ...(fitted.dropped ? { leftOut: fitted.dropped } : {}),
             }],
           });
+          const { ending } = await child.result();
+          latest = { turnId: sig.turnId, ending };
         } else {
           // Sessions that started before the pipeline child keep replaying their
           // recorded turns as `turnWorkflow`; every new turn runs the pipeline.
@@ -217,6 +262,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
             turnId: sig.turnId,
             reason,
           });
+          if (resolved) latest = { turnId: sig.turnId, ending: 'failed' };
           const cause = err.cause;
           await fail(
             sig.turnId,
@@ -233,6 +279,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
           throw err;
         }
       } finally {
+        child = undefined;
         currentTurnId = undefined;
         stage = 'thinking';
       }

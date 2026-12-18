@@ -75,7 +75,8 @@ export interface CheckInput {
 }
 
 export type FlowEvent =
-  | { kind: 'started'; step: Step; attempt: number }
+  // An agent step that runs again names the step that sent it back and the notes.
+  | { kind: 'started'; step: Step; attempt: number; sentBackBy?: string; notes?: string }
   | { kind: 'output'; step: Step; attempt: number; content: string; approved?: boolean }
   // On a check step this is its "what now?" card.
   | { kind: 'gate_open'; step: Step; attempt: number; gateId: string; question: string; detail?: string; options: Option[] }
@@ -167,6 +168,7 @@ export async function runFlow(
   const sentBack = new Map<string, number>();
   const overruled: string[] = [];
   let notes: string | undefined;
+  let sentBy: string | undefined; // the step that set `notes`
   let stronger: string | undefined; // the step to run on the stronger model next
   let skipDecisions = false;
   let stoppedAt: string | undefined;
@@ -233,10 +235,11 @@ export async function runFlow(
     }
     const attempt = (attempts.get(step.id) ?? 0) + 1;
     attempts.set(step.id, attempt);
-    await io.emit({ kind: 'started', step, attempt });
+    const previous = step.kind === 'agent' ? outputs.get(step.id) : undefined;
+    const again = previous !== undefined && notes !== undefined;
+    await io.emit({ kind: 'started', step, attempt, ...(again ? { sentBackBy: sentBy, notes } : {}) });
 
     if (step.kind === 'agent') {
-      const previous = outputs.get(step.id);
       const content = cut(
         await io.agent(step, {
           attempt,
@@ -277,6 +280,7 @@ export async function runFlow(
       if (count < step.max) {
         sentBack.set(step.id, count + 1);
         notes = verdict.notes;
+        sentBy = step.id;
         i = back;
         continue;
       }
@@ -294,6 +298,7 @@ export async function runFlow(
       stoppedAt = step.id;
     } else if (action === 'retry' || action === 'retry-stronger') {
       notes = text ?? rejected;
+      sentBy = step.id;
       if (action === 'retry-stronger') stronger = steps[back].id;
       i = back;
     } else {

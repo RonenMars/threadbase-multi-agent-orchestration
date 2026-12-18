@@ -38,7 +38,7 @@ export interface Result {
   reworkAttempts: number;
 }
 
-import type { ConversationTurn, FlowDefinition } from '@threadbase-sh/agent-types';
+import type { ConversationTurn, FlowDefinition, FlowLabel, FlowRef, RunEnding, StepKind } from '@threadbase-sh/agent-types';
 
 /**
  * Per-turn child workflow input. The orchestrator passes this when starting a
@@ -59,4 +59,35 @@ export interface FlowRunInput extends TurnInput {
   definition: FlowDefinition;
   /** How many of the oldest history turns the session left out to fit the size budget. */
   leftOut?: number;
+}
+
+/** One run of one step. Cards are keyed by run, step id and attempt number. */
+export interface AttemptRecord {
+  step: string;
+  /** 1 on the step's first run. */
+  attempt: number;
+  status: 'running' | 'done' | 'stopped' | 'failed';
+  /** The step that sent this one back, when it runs again. */
+  sentBackBy?: string;
+  notes?: string;
+  /** A checking step's verdict. */
+  approved?: boolean;
+}
+
+/** What the `runState` query on `turn-<turnId>` returns. When it and the live events disagree, it wins. */
+export interface RunState {
+  flow: FlowRef;
+  steps: Array<{ id: string; label?: FlowLabel; kind: StepKind; role?: string }>;
+  attempts: AttemptRecord[];
+  /** The checks a person overruled with "continue". */
+  overruled: string[];
+  /** The card that waits for an answer. */
+  card?: { step: string; attempt: number; gateId: string; question: string; options: string[] };
+  ending?: RunEnding;
+}
+
+/** What the session's `latestRun` query returns. */
+export interface LatestRun {
+  turnId: string;
+  ending: RunEnding;
 }
