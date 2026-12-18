@@ -2,7 +2,7 @@
 //
 // One message of a session bound to a flow: runs the definition's steps through
 // the send-back loop and reports each as progress events. It stands beside
-// `pipelineWorkflow`, which sessions without a flow keep using unchanged.
+// `pipelineWorkflow`, which sessions without a flow use.
 
 import {
   ActivityFailure,
@@ -51,7 +51,7 @@ const { sendProgressEvent } = proxyActivities<typeof progressActivities>({
 const STEP_ACTIVITIES = ['processTask', 'reviewTask'];
 
 export interface FlowRunResult {
-  taskId: string; // same as turnId
+  taskId: string;
   content: string;
   ending: RunEnding;
   /** The checks whose reject the user overruled. */

@@ -153,6 +153,7 @@ export function cut(text: string, limit = LIMIT, mark = CUT): string {
   for (const char of text) {
     bytes += width(char);
     if (keep < 0 && bytes > limit - mark.length) keep = at;
+    if (bytes > limit) break;
     at += char.length;
   }
   return bytes > limit ? text.slice(0, keep) + mark : text;

@@ -68,7 +68,7 @@ export interface OrchestratorOptions {
   queue?: RunInput[];
   /** The session's project directory. agent-sdk roles work in it; without it they run as text. */
   projectPath?: string;
-  /** The name of the flow this session runs. Without `flow` or `definition` it runs today's pipeline. */
+  /** The name of the flow this session runs. Without `flow` or `definition` it runs `pipelineWorkflow`. */
   flow?: string;
   /** A flow definition submitted for this session, in place of a name. */
   definition?: FlowDefinition;
