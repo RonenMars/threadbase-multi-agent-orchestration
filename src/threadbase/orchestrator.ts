@@ -10,6 +10,8 @@ import {
   condition,
   uuid4,
   executeChild,
+  proxyLocalActivities,
+  ApplicationFailure,
   ChildWorkflowFailure,
   CancelledFailure,
   isCancellation,
@@ -19,7 +21,12 @@ import {
   allHandlersFinished,
   continueAsNew,
 } from '@temporalio/workflow';
-import type { ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
+import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
+import type * as agentActivities from '../activities/agents';
+import type { Resolved } from '../flows';
+import { fit } from './flow';
+import { flowRunWorkflow } from './flow-run';
+import { size } from '../engine/flow';
 
 import type * as progressActivities from './progress';
 import {
@@ -33,6 +40,11 @@ import { pipelineWorkflow } from './pipeline';
 const { sendProgressEvent } = proxyActivities<typeof progressActivities>({
   startToCloseTimeout: '10 seconds',
   retry: { maximumAttempts: 1 },
+});
+
+const { resolveFlow } = proxyLocalActivities<typeof agentActivities>({
+  startToCloseTimeout: '10 seconds',
+  retry: { maximumAttempts: 3 },
 });
 
 function nowSeconds(): number {
@@ -51,6 +63,12 @@ export interface OrchestratorOptions {
   queue?: UserInputSignal[];
   /** The session's project directory. agent-sdk roles work in it; without it they run as text. */
   projectPath?: string;
+  /** The name of the flow this session runs. Without `flow` or `definition` it runs today's pipeline. */
+  flow?: string;
+  /** A flow definition submitted for this session, in place of a name. */
+  definition?: FlowDefinition;
+  /** Set by continue-as-new: what `flow` or `definition` resolved to when the session started. */
+  resolved?: Resolved;
 }
 
 /**
@@ -99,6 +117,28 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
     }
   });
 
+  /** Ends one message without a result; the session goes on to the next. */
+  async function fail(turnId: string, reason: string, faults?: unknown): Promise<void> {
+    await sendProgressEvent({
+      sessionId,
+      turnId,
+      eventId: uuid4(),
+      seq: 0,
+      type: 'terminal_failure',
+      timestamp: nowSeconds(),
+      payload: { reason, ...(faults ? { faults } : {}) },
+    });
+  }
+
+  // A session bound to a flow reads it once and carries it from then on. A
+  // session bound to none reaches no new command, so it needs no patch marker.
+  let resolved = opts?.resolved;
+  if (!resolved && (opts?.flow !== undefined || opts?.definition !== undefined)) {
+    resolved = await resolveFlow(
+      opts.definition !== undefined ? { definition: opts.definition, submitted: true } : { flow: opts.flow },
+    );
+  }
+
   // Main loop. Cancel the workflow to end the session.
   try {
     while (true) {
@@ -111,7 +151,11 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
         // Let a `userInput` handler finish its `queued` event first.
         await condition(allHandlersFinished);
         log.info('orchestrator continuing as new', { sessionId, turnsThisRun, queueDepth: queue.length });
-        await continueAsNew<typeof orchestratorWorkflow>(sessionId, { queue, ...(projectPath ? { projectPath } : {}) });
+        await continueAsNew<typeof orchestratorWorkflow>(sessionId, {
+          queue,
+          ...(projectPath ? { projectPath } : {}),
+          ...(resolved ? { resolved } : {}),
+        });
       }
       await condition(() => queue.length > 0);
       const sig = queue.shift()!;
@@ -125,18 +169,38 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
       });
 
       try {
-        // Sessions that started before the pipeline child keep replaying their
-        // recorded turns as `turnWorkflow`; every new turn runs the pipeline.
-        await executeChild(patched('pipeline-child') ? pipelineWorkflow : turnWorkflow, {
-          workflowId: `turn-${sig.turnId}`,
-          args: [{
-            sessionId,
-            turnId: sig.turnId,
-            prompt: sig.prompt,
-            conversationHistory: sig.conversationHistory,
-            ...(projectPath ? { projectPath } : {}),
-          }],
-        });
+        if (resolved && 'faults' in resolved) {
+          await fail(sig.turnId, resolved.reason, resolved.faults);
+          continue;
+        }
+        if (resolved) {
+          const fitted = fit(sig.conversationHistory, [], size(sig.prompt) + size(JSON.stringify(resolved.definition)));
+          await executeChild(flowRunWorkflow, {
+            workflowId: `turn-${sig.turnId}`,
+            args: [{
+              sessionId,
+              turnId: sig.turnId,
+              prompt: sig.prompt,
+              conversationHistory: fitted.history,
+              ...(projectPath ? { projectPath } : {}),
+              definition: resolved.definition,
+              ...(fitted.dropped ? { leftOut: fitted.dropped } : {}),
+            }],
+          });
+        } else {
+          // Sessions that started before the pipeline child keep replaying their
+          // recorded turns as `turnWorkflow`; every new turn runs the pipeline.
+          await executeChild(patched('pipeline-child') ? pipelineWorkflow : turnWorkflow, {
+            workflowId: `turn-${sig.turnId}`,
+            args: [{
+              sessionId,
+              turnId: sig.turnId,
+              prompt: sig.prompt,
+              conversationHistory: sig.conversationHistory,
+              ...(projectPath ? { projectPath } : {}),
+            }],
+          });
+        }
         log.info('child turn workflow completed', { sessionId, turnId: sig.turnId });
       } catch (err) {
         if (err instanceof CancelledFailure || isCancellation(err)) {
@@ -153,16 +217,12 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
             turnId: sig.turnId,
             reason,
           });
-          const ev: ProgressEvent = {
-            sessionId,
-            turnId: sig.turnId,
-            eventId: uuid4(),
-            seq: 0,
-            type: 'terminal_failure',
-            timestamp: nowSeconds(),
-            payload: { reason },
-          };
-          await sendProgressEvent(ev);
+          const cause = err.cause;
+          await fail(
+            sig.turnId,
+            reason,
+            cause instanceof ApplicationFailure && cause.type === 'FlowFault' ? cause.details?.[0] : undefined,
+          );
         } else {
           // Unexpected non-child failure (orchestrator-side bug). Re-throw —
           // spec §7.5 says session-level `failed` is reserved for this case.

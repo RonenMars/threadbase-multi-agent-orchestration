@@ -130,18 +130,29 @@ const WHAT_NOW: Option[] = [
 const LIMIT = 64 * 1024;
 const CUT = '\n[cut to 64 KB]';
 
-/** Cuts text to 64 KB of UTF-8, on a character boundary, and says so. */
-function cut(text: string): string {
+const width = (char: string): number => {
+  const code = char.codePointAt(0)!;
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+};
+
+/** The size of text in bytes of UTF-8. */
+export function size(text: string): number {
+  let bytes = 0;
+  for (const char of text) bytes += width(char);
+  return bytes;
+}
+
+/** Cuts text to `limit` bytes of UTF-8 (64 KB unless given), on a character boundary, and says so. */
+export function cut(text: string, limit = LIMIT, mark = CUT): string {
   let bytes = 0;
   let keep = -1; // where the text ends if it has to be cut
   let at = 0;
   for (const char of text) {
-    const code = char.codePointAt(0)!;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-    if (keep < 0 && bytes > LIMIT - CUT.length) keep = at;
+    bytes += width(char);
+    if (keep < 0 && bytes > limit - mark.length) keep = at;
     at += char.length;
   }
-  return bytes > LIMIT ? text.slice(0, keep) + CUT : text;
+  return bytes > limit ? text.slice(0, keep) + mark : text;
 }
 
 export async function runFlow(

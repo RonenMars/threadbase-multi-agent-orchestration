@@ -38,7 +38,7 @@ export interface Result {
   reworkAttempts: number;
 }
 
-import type { ConversationTurn } from '@threadbase-sh/agent-types';
+import type { ConversationTurn, FlowDefinition } from '@threadbase-sh/agent-types';
 
 /**
  * Per-turn child workflow input. The orchestrator passes this when starting a
@@ -52,4 +52,11 @@ export interface TurnInput {
   conversationHistory: ConversationTurn[];
   /** The session's project directory, for agent-sdk roles. */
   projectPath?: string;
+}
+
+/** One message of a session bound to a flow. */
+export interface FlowRunInput extends TurnInput {
+  definition: FlowDefinition;
+  /** How many of the oldest history turns the session left out to fit the size budget. */
+  leftOut?: number;
 }

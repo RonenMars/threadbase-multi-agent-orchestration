@@ -49,3 +49,16 @@ export function loadFlows(roles: readonly string[], dir = flowsDir()): { flows: 
   }
   return { flows, rejected };
 }
+
+/** The flow a session runs, or why it cannot run one. */
+export type Resolved = { definition: FlowDefinition } | { reason: string; faults: FlowFault[] };
+
+/** Why a flow cannot run, in one line that reads without the fault list beside it. */
+export function unrunnable(name: string, faults: FlowFault[], definition?: unknown): Resolved {
+  const steps = (definition as Partial<FlowDefinition> | undefined)?.steps;
+  const where = (fault: FlowFault) => {
+    const id = Array.isArray(steps) ? steps[Number(/^steps\[(\d+)\]/.exec(fault.path)?.[1])]?.id : undefined;
+    return typeof id === 'string' ? `step "${id}": ` : fault.path ? `${fault.path}: ` : '';
+  };
+  return { reason: `The flow "${name}" cannot run. ${faults.map((f) => where(f) + f.message).join(' ')}`, faults };
+}

@@ -15,7 +15,8 @@
 // Runtime's pino adapter routes it through our shared logger.
 
 import { Context } from '@temporalio/activity';
-import { loadFlows, type Catalogue } from '../flows';
+import { validateFlowDefinition, type FlowDefinition } from '@threadbase-sh/agent-types';
+import { loadFlows, unrunnable, type Catalogue, type Resolved } from '../flows';
 import { getRole, loadRoles, type Role, type RuntimeName } from '../roles';
 import { runtimes, type AgentInput, type AgentResult } from '../runtimes';
 import { withHeartbeat } from '../runtimes/heartbeat';
@@ -41,6 +42,20 @@ export async function flowCatalogue(): Promise<Catalogue> {
     flows,
     roles: roles.map((r) => ({ name: r.name, ...(r.description ? { description: r.description } : {}), mayAsk: !!r.mayAsk })),
   };
+}
+
+/** The flow a session asked for, by name or as a definition it submitted, checked against the roles on disk now. */
+export async function resolveFlow(input: { flow?: string; definition?: FlowDefinition; submitted?: boolean }): Promise<Resolved> {
+  const roles = Object.keys(loadRoles());
+  if (input.definition !== undefined) {
+    const faults = validateFlowDefinition(input.definition, { roles, submitted: input.submitted });
+    return faults.length ? unrunnable(String(input.definition?.name ?? ''), faults, input.definition) : { definition: input.definition };
+  }
+  const { flows, rejected } = loadFlows(roles);
+  const definition = flows.find((f) => f.name === input.flow);
+  if (definition) return { definition };
+  const left = rejected.find((r) => r.file === `${input.flow}.yaml`);
+  return left ? unrunnable(input.flow!, left.faults) : { reason: `There is no flow named "${input.flow}".`, faults: [] };
 }
 
 function escalated(role: Role): Role {

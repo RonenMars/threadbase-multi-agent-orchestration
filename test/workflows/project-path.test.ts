@@ -10,7 +10,7 @@ import { Worker } from '@temporalio/worker';
 import { defaultPayloadConverter } from '@temporalio/common';
 import { temporal } from '@temporalio/proto';
 import { nanoid } from 'nanoid';
-import type { ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
+import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import type { AgentCall } from '../../src/shared/types';
 import { approvingGates } from '../threadbase/approve-gates';
 
@@ -24,7 +24,7 @@ afterAll(async () => { await env?.teardown(); });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function startSession(opts: { projectPath?: string; note?: string; rejectFirst?: boolean } = {}) {
+async function startSession(opts: { projectPath?: string; note?: string; rejectFirst?: boolean; definition?: FlowDefinition } = {}) {
   const emitted: ProgressEvent[] = [];
   const calls: { activity: string; call?: AgentCall }[] = [];
   let runtimeLookups = 0;
@@ -36,6 +36,8 @@ async function startSession(opts: { projectPath?: string; note?: string; rejectF
     taskQueue,
     workflowsPath,
     activities: {
+      // The flow as submitted: these tests are about the path, not about which flows are valid.
+      resolveFlow: async (input: { definition: FlowDefinition }) => ({ definition: input.definition }),
       roleRuntimes: async () => { runtimeLookups++; return { weaver: 'agent-sdk', burler: 'text' }; },
       processTask: async (task: { id: string }, call?: AgentCall) => {
         calls.push({ activity: 'processTask', call });
@@ -53,7 +55,9 @@ async function startSession(opts: { projectPath?: string; note?: string; rejectF
   const handle = await env.client.workflow.start('orchestratorWorkflow', {
     taskQueue,
     workflowId: `session-${sessionId}`,
-    args: opts.projectPath ? [sessionId, { projectPath: opts.projectPath }] : [sessionId],
+    args: opts.projectPath
+      ? [sessionId, { projectPath: opts.projectPath, ...(opts.definition ? { definition: opts.definition } : {}) }]
+      : [sessionId],
   });
   const signal = (turnId: string) =>
     handle.signal('userInput', { turnId, prompt: 'p', conversationHistory: [] } satisfies UserInputSignal);
@@ -90,6 +94,31 @@ describe('orchestratorWorkflow with a project path', () => {
     expect(await activityTimeouts('t1')).toMatchObject({ processTask: 1800, reviewTask: 300 });
     const child = await env.client.workflow.getHandle('turn-t1').fetchHistory();
     await Worker.runReplayHistory({ workflowsPath }, child, 'turn-t1');
+  });
+
+  it('passes the path and the tiers to the steps of a flow', async () => {
+    const definition: FlowDefinition = {
+      name: 'mine',
+      steps: [{ id: 'write', role: 'weaver' }, { id: 'check', role: 'burler', onReject: { backTo: 'write', max: 1 } }],
+    };
+    const s = await startSession({ projectPath: '/repo', definition, note: 'fell back', rejectFirst: true });
+    await s.worker.runUntil(async () => {
+      await s.signal('t1');
+      while (!s.done('t1')) await sleep(50);
+      await s.handle.cancel();
+    });
+
+    expect(s.calls).toEqual([
+      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo' } },
+      { activity: 'reviewTask', call: { role: 'burler', cwd: '/repo' } },
+      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo' } },
+      { activity: 'reviewTask', call: { role: 'burler', cwd: '/repo' } },
+    ]);
+    expect(s.lookups()).toBe(1);
+    expect(await activityTimeouts('t1')).toMatchObject({ processTask: 1800, reviewTask: 300 });
+    // A role's note is shown once, however often the role runs.
+    expect(s.emitted.filter((e) => e.payload?.content === 'fell back')).toHaveLength(1);
+    expect(s.emitted.every((e) => e.flow?.name === 'mine')).toBe(true);
   });
 
   it('without a path, never looks up runtimes, keeps the 5-minute tier and shows a note once', async () => {
