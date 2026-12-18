@@ -1,4 +1,5 @@
-# Agent roles, keyed by the role names a pipeline's phases use.
+# Agent roles, keyed by the role names a pipeline's phases and a flow's steps use.
+# A flow that names a role missing here is rejected when it is read.
 # Point ROLES_FILE at another file to swap the whole set.
 #
 #   runtime:        text (one model call, the default) or agent-sdk (a Claude

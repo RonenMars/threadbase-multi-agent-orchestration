@@ -157,6 +157,20 @@ If your scenario needs a new activity stub variant, add it to `stubs.ts`. Keep `
 - **Port conflict** if you run the suite in parallel mode and the random-port allocation collides. Vitest runs files in parallel by default; the harness uses port 0 (OS-assigned), so this should not happen in practice. If it does, set `--no-file-parallelism` in vitest.
 - **`TestWorkflowEnvironment` startup latency** — ~1–2s per suite file. The orchestrator unit tests already accept this; integration tests inherit the same trade-off.
 
+## Runs with a flow
+
+The streamer this suite installs (1.151.0) turns each event into a `session_update` or `agent_output` message that carries no `flow` or `step`, so these scenarios cover sessions without a flow only.
+Runs with a flow are covered by `test/threadbase/` against stub activities, and by the replay test over `test/fixtures/`.
+
+The `build-feature` run that agent-types publishes as `fixtures/build-feature-run.json`, for the streamer and the app to replay, is recorded by `scripts/record-run.ts` from the events as the worker posts them, not from this rig:
+
+```bash
+npx tsx scripts/record-run.ts <agent-types checkout>/fixtures/build-feature-run.json
+```
+
+`test/record-run.test.ts` checks a recording against the 1.2.0 event type.
+Record the file again whenever a change to the flow loop, `flows/build-feature.yaml` or `roles.yaml` changes the events; never edit it by hand.
+
 ## Roadmap
 
 - Add a third "live Temporal" suite (opt-in via `npm run test:live-temporal`) that runs against `temporal server start-dev` and exercises real cross-worker dispatch. Out of scope for milestone B.

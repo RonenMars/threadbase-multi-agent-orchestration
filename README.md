@@ -11,8 +11,10 @@ phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ thi
 
 ## How a session runs
 
-- **tb-streamer starts the session.** With `MULTI_AGENT_FLOW=true`, it starts `orchestratorWorkflow(sessionId, { projectPath })` with id `session-<sessionId>` on the `agent-tasks` queue.
+- **tb-streamer starts the session.** With `MULTI_AGENT_FLOW=true`, it starts `orchestratorWorkflow(sessionId, { projectPath, flow })` with id `session-<sessionId>` on the `agent-tasks` queue.
   The second argument is optional; a streamer that sends `[sessionId]` alone gets text agents only.
+  `flow` names a flow file, and `definition` carries a flow the person built in place of a name; with neither, the session runs the pipeline below, unchanged.
+  A session with a flow works as described under [Sessions with a flow](#sessions-with-a-flow).
 - **Each message is a `userInput` signal.** The orchestrator queues signals and runs them one at a time as child `pipelineWorkflow`s.
 - **A turn moves through stages:** `processing` (weaver drafts), `review` (burler scores), `rework` (weaver revises, up to 2 times), `sign-off`, `done`.
 - **Two gates ask a human,** as cards the phone answers through the `gateAnswer` signal.
@@ -21,6 +23,28 @@ phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ thi
 - **Progress goes back by webhook.** Every stage change and agent answer is POSTed to `PROGRESS_WEBHOOK_URL/<sessionId>/progress`, signed as described below.
 - **Every turn ends** with an `agent_output` at `done` or a `terminal_failure`, which releases the streamer's turn lock.
 - **Queries:** `stage` returns the current stage, `queueDepth` the number of waiting inputs.
+
+### Sessions with a flow
+
+- **A flow is a file.** Each file in `flows/` (or `FLOWS_DIR`) is one flow, `<name>.yaml`; `default` and `build-feature` ship.
+  The header of [`flows/default.yaml`](flows/default.yaml) lists every field.
+  A file is checked against `roles.yaml` when it is read; one that fails is left out of the catalogue, and each message of a session that names it ends in a `terminal_failure` carrying the faults.
+- **The session reads its flow once,** at start, and keeps it through continue-as-new, so an edit to the file applies to new sessions only.
+- **Each message runs a child `flowRunWorkflow`** with id `turn-<turnId>`.
+  It runs the steps in order: an agent step runs its role, a check approves the work or sends it back to an earlier agent step, and a decision asks a person through a card.
+  After a send-back the run moves forward again through every step after the one it returned to.
+- **A check that has used its send-backs** asks "What now?": Try again, Continue anyway, Retry on a stronger model, or Stop.
+  A decision card with no `onTimeout` stops the run after its timeout, 24 hours by default.
+- **Events name their flow and step.** Each event carries `flow`, `step` (id, label, kind, position, attempt, role), and the last one `ending`: `finished`, `stopped` or `failed`.
+  `stage` keeps the values an older app knows: an agent step is `processing`, then `rework`; a check is `review`; a decision is `sign-off`.
+- **`stop` on the session** (`{ turnId }`) stops that run, or drops the message if no run has taken it yet.
+  A stopped run ends through its own code, so its state stays readable.
+- **A message after a stopped or failed run** first asks whether to start from the beginning or continue from the step it ended at; continuing passes the earlier steps' outputs on and gives the message to the first agent step as notes.
+  A rerun button sends `rerun: { choice, runId }` with no new message and gets no card.
+- **Queries:** `runState` on `turn-<turnId>` returns the steps, attempts, open card and ending; `attemptOutput(step, attempt)` one attempt's output; `latestRun` on the session the latest run's id and ending.
+  A closed run answers them for as long as the namespace keeps closed workflows (see [Retention](#retention)), and only while a worker runs.
+- **`catalogueWorkflow`** returns the flows this worker can run and the roles their steps may name.
+  The streamer runs it with a time limit to learn whether a worker that knows flows is listening.
 
 The wire types (`ProgressEvent`, `UserInputSignal`, stages) come from `@threadbase-sh/agent-types`, published to npm from the [agent-types](https://github.com/RonenMars/threadbase-agent-types) repo.
 Dependabot proposes version bumps.
@@ -39,9 +63,10 @@ The full scheme is in [`signed-http-webhook-guide.md`](signed-http-webhook-guide
 
 ## Roles
 
-`roles.yaml` defines each role a pipeline names (`weaver`, `burler`): its runtime, model, prompt file and, for agent sessions, tools and limits.
-The file's header lists every field.
+`roles.yaml` defines each role a pipeline or a flow step names (`weaver`, `burler`, `spec-writer`): its runtime, model, prompt file and, for agent sessions, tools and limits.
+The file's header lists every field, including the `description` the catalogue shows where a person picks a flow.
 It is read on each turn, so an edit applies to the next one.
+`spec-writer` writes the spec in `build-feature`; it is an `agent-sdk` role whose session stops at $1.
 The weaver's `escalationModel` and `escalationEffort` set what "Retry on a stronger model" runs on (Claude Opus 5.5 at `xhigh` as shipped); without a model the option is not offered.
 
 - **`text`** (the default for both roles) makes one model call with no tools.
@@ -62,7 +87,12 @@ The weaver's `escalationModel` and `escalationEffort` set what "Retry on a stron
 |---|---|
 | `src/engine/` | The product-agnostic phase loop: agent, review with rework, gate |
 | `src/threadbase/orchestrator.ts` | The session workflow: signal queue, one turn at a time |
+| `src/engine/flow.ts` | The flow loop: agent, check and decision steps with send-backs |
 | `src/threadbase/pipeline.ts` | One turn: the weaver → burler → rework → sign-off spec, run by the engine |
+| `src/threadbase/flow-run.ts` | One message of a session with a flow: `flowRunWorkflow`, its stop, cards and queries |
+| `src/threadbase/flow.ts` | A flow definition's steps, progress events and agent context |
+| `src/threadbase/catalogue.ts` | `catalogueWorkflow`: the flows and roles this worker can run |
+| `flows/`, `src/flows.ts` | The flows, and their loader |
 | `src/threadbase/stages.ts` | Maps engine events onto the agent-types stages |
 | `src/threadbase/signals.ts` | `userInput` signal, `stage` and `queueDepth` queries |
 | `src/threadbase/progress.ts` | The signed progress webhook |
@@ -74,6 +104,8 @@ The weaver's `escalationModel` and `escalationEffort` set what "Retry on a stron
 | `src/client.ts` | Start, signal, query and end sessions (used by the smoke scripts) |
 | `src/worker.ts` | The worker process |
 | `src/scripts/` | Smoke scripts and a mock webhook receiver |
+| `scripts/record-history.ts` | Records the Temporal histories in `test/fixtures/` that the replay test runs |
+| `scripts/record-run.ts` | Records a `build-feature` run's events for agent-types' `fixtures/build-feature-run.json` |
 | `test/integration/` | Worker and the real streamer progress route in one process |
 
 ## Run it
@@ -102,6 +134,7 @@ Then either:
 | `ANTHROPIC_API_KEY` | required |
 | `AGENT_MODEL` | `claude-opus-4-7`; a role's `model` wins |
 | `ROLES_FILE` | `roles.yaml` at the repo root |
+| `FLOWS_DIR` | `flows/` at the repo root |
 | `PROGRESS_WEBHOOK_URL` | `http://localhost:3456/internal/sessions` |
 | `PROGRESS_HMAC_SECRET` | `dev-secret-change-me`; must match the streamer's |
 | `PROGRESS_WEBHOOK_ATTEMPTS` | `3` |
@@ -130,11 +163,27 @@ The Scan job always runs: gitleaks over the change's commits, then `npm audit --
 - Both shipped roles run as `text`; switching one to `agent-sdk` is a `roles.yaml` edit.
 - The text runtime reports no cost yet.
 
+## Retention
+
+A closed run's state is readable only for the namespace's retention period, which this repo does not set.
+Thirty days is recommended:
+
+```bash
+temporal operator namespace update --namespace default --retention 720h
+```
+
 ## Ending orphaned sessions
 
 The streamer ends a session's workflow when the session is stopped or killed.
 Workflows left running by an older streamer stay open until you end them.
-To end one:
+Terminating a session also terminates the run it has open, and a terminated run answers no query, so its step list is lost.
+To keep it, send the run `stop` first:
+
+```bash
+temporal workflow signal --workflow-id session-<sessionId> --name stop --input '{"turnId":"<turnId>"}'
+```
+
+To end one session:
 
 ```bash
 temporal workflow terminate --workflow-id session-<sessionId> --reason "orphaned session"
