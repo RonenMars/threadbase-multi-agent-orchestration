@@ -24,7 +24,7 @@ import {
   allHandlersFinished,
   continueAsNew,
 } from '@temporalio/workflow';
-import type { FlowDefinition, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
+import type { FlowDefinition, FlowRef, ProgressEvent, UserInputSignal } from '@threadbase-sh/agent-types';
 import type * as agentActivities from '../activities/agents';
 import type { Resolved } from '../flows';
 import type { LatestRun } from '../shared/types';
@@ -138,6 +138,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
     if (at >= 0) {
       queue.splice(at, 1);
       log.info('queued message stopped', { sessionId, turnId });
+      const flow = flowOf();
       await sendProgressEvent({
         sessionId,
         turnId,
@@ -146,7 +147,7 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
         type: 'agent_output',
         stage: 'done',
         ending: 'stopped',
-        ...(resolved && 'definition' in resolved ? { flow: flowRef(resolved.definition) } : {}),
+        ...(flow ? { flow } : {}),
         timestamp: nowSeconds(),
         payload: { content: 'Stopped before it started.' },
       });
@@ -162,14 +163,24 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
     }
   });
 
+  /** The flow a session's events name: by its name alone while it is unread or cannot run. */
+  function flowOf(): FlowRef | undefined {
+    if (resolved && 'definition' in resolved) return flowRef(resolved.definition);
+    const name = opts?.flow ?? opts?.definition?.name;
+    return typeof name === 'string' ? { name } : undefined;
+  }
+
   /** Ends one message without a result; the session goes on to the next. */
   async function fail(turnId: string, reason: string, faults?: unknown, code?: string): Promise<void> {
+    const flow = flowOf();
     await sendProgressEvent({
       sessionId,
       turnId,
       eventId: uuid4(),
       seq: 0,
       type: 'terminal_failure',
+      // A flow session's message always ends with `ending`; a session without a flow is unchanged.
+      ...(boundToFlow ? { ending: 'failed' as const, ...(flow ? { flow } : {}) } : {}),
       timestamp: nowSeconds(),
       payload: { reason, ...(faults ? { faults } : {}), ...(code ? { code } : {}) },
     });
@@ -305,13 +316,11 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
             turnId: sig.turnId,
             reason,
           });
-          if (resolved) latest = { turnId: sig.turnId, ending: 'failed', prompt };
           const cause = err.cause;
-          await fail(
-            sig.turnId,
-            reason,
-            cause instanceof ApplicationFailure && cause.type === 'FlowFault' ? cause.details?.[0] : undefined,
-          );
+          const fault = cause instanceof ApplicationFailure && cause.type === 'FlowFault';
+          // A flow fault fails the run before its first step, so the latest run stays as it was.
+          if (resolved && !fault) latest = { turnId: sig.turnId, ending: 'failed', prompt };
+          await fail(sig.turnId, reason, fault ? cause.details?.[0] : undefined);
         } else {
           // Unexpected non-child failure (orchestrator-side bug). Re-throw —
           // spec §7.5 says session-level `failed` is reserved for this case.

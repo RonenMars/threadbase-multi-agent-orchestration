@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { latestRunQuery } from '../../src/threadbase/signals';
 import type { Task } from '../../src/shared/types';
-import { busy, withSession, type Session } from './session';
+import { BUILD_FEATURE, busy, withSession, type Session } from './session';
 
 let env: TestWorkflowEnvironment;
 
@@ -176,7 +176,7 @@ describe('continuing after a stop', () => {
     });
   });
 
-  it('starts from the first step with no card after the run itself failed', async () => {
+  it('keeps the stopped run to continue after a run that failed before its first step', async () => {
     const r = recorded();
     await withSession(env, { agent: r.agent }, async (s) => {
       await stopDuringDev(s, r.seen);
@@ -186,13 +186,12 @@ describe('continuing after a stop', () => {
       writeFileSync(roles, full.replace('tester:\n  model: m\n', ''));
       const broken = await s.send();
       await s.idle(broken);
-      expect(s.of(broken).pop()).toMatchObject({ type: 'terminal_failure' });
+      expect(s.of(broken).pop()).toMatchObject({ type: 'terminal_failure', ending: 'failed', flow: { name: BUILD_FEATURE.name } });
       writeFileSync(roles, full);
 
       const next = await s.send();
-      await s.idle(next);
-      expect(s.of(next).some((e) => e.type === 'gate_open')).toBe(false);
-      expect(s.of(next)[0].step?.id).toBe('spec');
+      await s.until(() => cardOf(s, next) !== undefined, 'the where-to-start card');
+      expect(cardOf(s, next)!.options).toEqual(CARD);
     });
   });
 

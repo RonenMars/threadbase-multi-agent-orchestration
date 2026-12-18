@@ -468,6 +468,7 @@ describe('a session whose flow cannot run', () => {
     const [failure] = events;
     expect(failure.type).toBe('terminal_failure');
     expect(failure.payload!.reason).toMatch(/^The flow could not be read: ENOENT/);
+    expect(failure).toMatchObject({ ending: 'failed', flow: { name: 'build-feature' } });
     expect(events.filter((e) => e.turnId !== failure.turnId).pop()).toMatchObject({ ending: 'finished', flow: { name: 'build-feature' } });
     expect(open).toBe(true);
   }, 40_000);
@@ -479,6 +480,7 @@ describe('a session whose flow cannot run', () => {
 
     expect(events.map((e) => e.type)).toEqual(['terminal_failure']);
     expect(events[0].payload).toMatchObject({ faults: [{ path: 'steps[3].role', code: 'UNKNOWN_ROLE' }] });
+    expect(events[0]).toMatchObject({ ending: 'failed', flow: { name: 'build-feature' } });
     expect(events[0].payload!.reason).toContain('The role "tester" does not exist.');
   });
 
