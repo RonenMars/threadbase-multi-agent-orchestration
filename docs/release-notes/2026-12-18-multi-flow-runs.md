@@ -18,7 +18,7 @@ Until now every message went through the same three phases, and changing them me
 A flow is data, so a new way of working is a new file, read at the next session start with no deploy.
 
 The person also gets control over a run they could not steer before.
-They can stop a run at any step without losing what it did, and the next message, or a rerun button, either starts over or continues from the step the run ended at, with the earlier steps' outputs carried forward.
+They can stop a run at any step without losing what it did, and the next message, or a `rerun` request (which the app's rerun button will send), either starts over or continues from the step the run ended at, with the earlier steps' outputs carried forward.
 When a check keeps rejecting, they decide what happens next instead of the worker overruling the check.
 
 Every event now says which flow and step it belongs to and which attempt it is, so the streamer and the app can draw the run as a list of steps rather than a single stage label.
@@ -30,14 +30,16 @@ Every event now says which flow and step it belongs to and which attempt it is, 
 - **`orchestratorWorkflow`** — gains optional `flow` and `definition` start fields, resolves the flow once and carries it through continue-as-new, routes `stop` (`{ turnId }`) to the running run or drops a queued message, and answers `latestRun`.
 - **`catalogueWorkflow`** (`src/threadbase/catalogue.ts`) — returns the flows and roles this worker can run, so the streamer can prove a flow-aware worker is listening.
 - **`resolveFlow`, `flowCatalogue`** — local activities that read `flows/` and `roles.yaml` and validate each flow.
+- **Client methods** (`src/client.ts`) — `stopRun`, `getLatestRun`, `getRunState` and `getAttemptOutput`, for the streamer to call.
 - **Wire contract** — events carry `flow`, `step` (id, label, kind, position, attempt, role) and, on the last event, `ending` (`finished`, `stopped`, `failed`). `stage` keeps the five values an older app knows. The `userInput` signal takes an optional `rerun: { choice: 'start' | 'continue', runId }`.
 
 ## User-visible behavior
 
 - A flow session's run shows one stage per step: `processing` for an agent step (`rework` from its second attempt), `review` for a check, `sign-off` for a decision, and `done`.
 - A decision card with no `onTimeout` stops the run after its timeout, 24 hours by default; `build-feature`'s spec card never approves the spec on the person's behalf.
-- A message after a stopped or failed run first asks "Start from the beginning" or "Continue from <step>"; continuing gives the new message to the first agent step as notes.
-- A stopped run ends with `ending: "stopped"` and a final message saying where it stopped; the answer is not released.
+- A message after a stopped or failed run first asks "Start from the beginning" or "Continue from <step>"; continuing gives the new message as notes to the first agent step that runs from the resume point, after any notes from a check.
+- A stopped run ends with `ending: "stopped"` and a final message saying where it stopped; no step's output is sent as the message's answer, and the steps that ran stay readable in the run's step list.
+- A step that still fails after its retries ends the run with `terminal_failure` and `ending: "failed"`, names the step, and keeps the earlier steps' outputs.
 
 ## Operator-facing details
 
@@ -51,6 +53,8 @@ Every event now says which flow and step it belongs to and which attempt it is, 
   temporal operator namespace update --namespace default --retention 720h
   ```
 
+- **Replay rule:** from this release on, runs of the released code may still be open on a worker when a new one deploys.
+  A change to `src/engine/flow.ts`, `src/threadbase/flow-run.ts` or the session workflow that changes which commands a workflow issues goes behind `patched()` or a new optional input field.
 - **Optional env:** `FLOWS_DIR` (default `flows/` at the repo root) points at another set of flows. Flow files and `roles.yaml` are read again at each session start and catalogue read.
 - **Roles:** `roles.yaml` gains `spec-writer` (an `agent-sdk` role whose session stops at $1) and two optional fields per role, `description` and `mayAsk`.
 - **Ending a session:** terminating a session also terminates its open run, which then answers no query. Send the run `stop` first to keep its step list.
