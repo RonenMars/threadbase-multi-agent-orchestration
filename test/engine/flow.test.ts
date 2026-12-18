@@ -470,6 +470,14 @@ describe('runFlow: decision steps', () => {
     expect(result.ending).toBe('finished');
   });
 
+  it('tries again on a timeout only once a run, then stops, so a retry on timeout cannot loop', async () => {
+    const steps = [...buildFeature, { ...signOff, timeout: '12 hours', onTimeout: 1 }];
+    const { result, closed, calls } = await run(steps, { answers: ['timeout', 'timeout'] });
+    expect(closed.map((c) => [c.optionIndex, c.timedOut])).toEqual([[1, true], [2, true]]);
+    expect(calls.filter((c) => c.startsWith('dev#'))).toEqual(['dev#1', 'dev#2']);
+    expect(result).toMatchObject({ ending: 'stopped', stoppedAt: 'sign-off' });
+  });
+
   it('ends as stopped when the limit passes and it names no onTimeout option', async () => {
     const { result, closed } = await run(withSignOff, { answers: ['timeout'] });
     expect(closed[0]).toMatchObject({ optionIndex: 2, timedOut: true });

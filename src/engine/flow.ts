@@ -170,6 +170,8 @@ export async function runFlow(
   const attempts = new Map<string, number>();
   const sentBack = new Map<string, number>();
   const overruled: string[] = [];
+  /** Cards that already tried again on a timeout in this run. */
+  const retriedOnTimeout = new Set<string>();
   let notes: string | undefined;
   let sentBy: string | undefined; // the step that set `notes`
   let stronger: string | undefined; // the step to run on the stronger model next
@@ -214,7 +216,13 @@ export async function runFlow(
     });
     const answered = await io.wait(() => inbox.answered !== undefined, card.timeout ?? '24 hours');
     // An unanswered card with no option named for that stops the run.
-    const optionIndex = answered ? inbox.answered! : onTimeout ?? options.findIndex((o) => o.action === 'stop');
+    const stop = options.findIndex((o) => o.action === 'stop');
+    let optionIndex = answered ? inbox.answered! : onTimeout ?? stop;
+    // A timeout tries again once a run: a second would loop for as long as nobody answers.
+    if (!answered && options[optionIndex]?.action.startsWith('retry')) {
+      if (retriedOnTimeout.has(step.id)) optionIndex = stop;
+      retriedOnTimeout.add(step.id);
+    }
     const text = answered ? inbox.text : undefined;
     inbox.close();
     await io.emit({
