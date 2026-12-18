@@ -91,6 +91,8 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
   let currentTurnId: string | undefined;
   let stage: string = 'thinking';
   let latest = opts?.latest;
+  // Declared before the handlers: a stop buffered at start runs inside setHandler.
+  let resolved = opts?.resolved;
   let child: ChildWorkflowHandle<typeof flowRunWorkflow> | undefined;
 
   log.info('orchestrator session started', { sessionId });
@@ -174,7 +176,6 @@ export async function orchestratorWorkflow(sessionId: string, opts?: Orchestrato
 
   // A session bound to a flow reads it once and carries it from then on. A
   // session bound to none reaches no new command, so it needs no patch marker.
-  let resolved = opts?.resolved;
   if (!resolved && (opts?.flow !== undefined || opts?.definition !== undefined)) {
     resolved = await resolveFlow(
       opts.definition !== undefined ? { definition: opts.definition, submitted: true } : { flow: opts.flow },

@@ -55,6 +55,8 @@ export interface Fakes {
   agent?: Record<string, (task: Task) => Promise<string>>;
   /** Replaces the check fake for a role. */
   check?: Record<string, () => Promise<Review>>;
+  /** Runs before each progress event is recorded; may hold it. */
+  progress?: (ev: ProgressEvent) => Promise<void>;
 }
 
 export type Session = Awaited<ReturnType<typeof open>>;
@@ -139,6 +141,7 @@ export async function withSession(
       roleRuntimes: async () => ({}),
       escalationAvailable: async () => false,
       sendProgressEvent: async (ev: ProgressEvent) => {
+        await fakes.progress?.(ev);
         events.push(ev);
       },
     },

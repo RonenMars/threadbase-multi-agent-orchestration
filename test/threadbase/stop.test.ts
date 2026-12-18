@@ -5,7 +5,8 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
-import { busy, withSession } from './session';
+import { nanoid } from 'nanoid';
+import { BUILD_FEATURE, busy, withSession } from './session';
 
 let env: TestWorkflowEnvironment;
 
@@ -112,6 +113,51 @@ describe('a stop', () => {
       expect(await s.handle.query('queueDepth')).toBe(0);
       await expect(s.turn(queued).describe()).rejects.toThrow();
       expect(prompts).toEqual(['first']);
+    });
+  });
+
+  it('drops a carried message when the stop arrives with the session start', async () => {
+    await withSession(env, {}, async (s) => {
+      const { taskQueue } = await s.handle.describe();
+      const turnId = `t-${nanoid(6)}`;
+      // The stop is buffered until its handler is set, which runs it before the session's first await.
+      const h = await env.client.workflow.signalWithStart('orchestratorWorkflow', {
+        taskQueue,
+        workflowId: `session-${nanoid(6)}`,
+        args: ['sess-carried', { definition: BUILD_FEATURE, queue: [{ turnId, prompt: 'x', conversationHistory: [] }] }],
+        signal: 'stop',
+        signalArgs: [{ turnId }],
+      });
+      try {
+        await s.until(() => s.ended(turnId), 'the carried turn to end');
+        expect(s.of(turnId).map((e) => [e.type, e.ending])).toEqual([['agent_output', 'stopped']]);
+      } finally {
+        await h.terminate().catch(() => undefined);
+      }
+    });
+  });
+
+  it('changes nothing once the run is sending its ending', async () => {
+    let held = false;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const progress = async (ev: { ending?: string }) => {
+      if (ev.ending && !held) {
+        held = true;
+        await gate;
+      }
+    };
+    await withSession(env, { progress }, async (s) => {
+      const turnId = await s.send();
+      await s.until(() => held, 'the ending to be sent');
+      await s.turn(turnId).signal('stop', { turnId });
+      // A query is answered after the signal before it, so the stop has been handled.
+      await s.turn(turnId).query('runState');
+      release();
+      await s.idle(turnId);
+
+      expect(endings(s.of(turnId))).toEqual(['finished']);
+      expect(await s.turn(turnId).result()).toMatchObject({ ending: 'finished' });
     });
   });
 
