@@ -12,6 +12,10 @@ import { GateInbox } from './run';
 
 export type Action = 'continue' | 'continue-skip-decisions' | 'retry' | 'retry-stronger' | 'stop';
 
+/** A "continue" on a check's card accepts work the check rejected: the check is overruled. */
+export const overrules = (step: Step, action: Action | undefined): boolean =>
+  step.kind === 'check' && (action === 'continue' || action === 'continue-skip-decisions');
+
 export interface Option {
   label: string;
   action: Action;
@@ -318,7 +322,7 @@ export async function runFlow(
       if (action === 'retry-stronger') stronger = steps[back].id;
       i = back;
     } else {
-      if (step.kind === 'check' && !overruled.includes(step.id)) overruled.push(step.id);
+      if (overrules(step, action) && !overruled.includes(step.id)) overruled.push(step.id);
       // Skips later decision steps, never a later "what now?".
       if (action === 'continue-skip-decisions') skipDecisions = true;
       i += 1;

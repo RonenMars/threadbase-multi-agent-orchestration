@@ -18,7 +18,7 @@ import {
 } from '@temporalio/workflow';
 import type { Duration } from '@temporalio/common';
 import type { ProgressEvent, RunEnding } from '@threadbase-sh/agent-types';
-import { AnswerInbox, runFlow, size, type FlowEvent, type Start, type Step } from '../engine/flow';
+import { AnswerInbox, overrules, runFlow, size, type FlowEvent, type Start, type Step } from '../engine/flow';
 import type * as agentActivities from '../activities/agents';
 import type { AgentCall, FlowRunInput, RunState } from '../shared/types';
 import { createSeq } from '../workflows/eventSeq';
@@ -163,7 +163,7 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
         break;
       case 'gate_closed': {
         const action = card?.options[event.optionIndex]?.action;
-        if (event.step.kind === 'check' && action?.startsWith('continue') && !state.overruled.includes(event.step.id)) {
+        if (overrules(event.step, action) && !state.overruled.includes(event.step.id)) {
           state.overruled.push(event.step.id);
         }
         if (event.step.kind === 'decision') at!.status = 'done';
