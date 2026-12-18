@@ -9,6 +9,7 @@
 #                   (text) or appended to the Claude Code preset (agent-sdk)
 #   effort:         low | medium | high | xhigh | max. A text role with one
 #                   streams with room to think, and fails on a cut-off answer
+#   description:    one line shown where a person picks or reads a flow
 #   escalationModel, escalationEffort:
 #                   what "Retry on a stronger model" runs on. If the weaver
 #                   names no model, that option is not offered
@@ -22,11 +23,15 @@
 #   maxBudgetUsd:   the session stops once it has spent this much
 #   maxTurns:       defaults to 50
 #   mcpServers:     { <name>: { url, headers? } }, HTTP servers only
+#   mayAsk:         true lets the role put a question to the person mid-step;
+#                   rejected on a text role
 
 weaver:
   runtime: text
+  description: Writes the answer.
   escalationModel: claude-opus-5-5
   escalationEffort: xhigh
 
 burler:
   runtime: text
+  description: Reviews the answer and approves it or sends it back.

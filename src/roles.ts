@@ -25,6 +25,10 @@ export interface Role {
   maxBudgetUsd?: number;
   maxTurns?: number;
   mcpServers?: Record<string, { url: string; headers?: Record<string, string> }>;
+  /** Shown where a person picks or reads a flow. */
+  description?: string;
+  /** Whether the role may put a question to the person. Needs the agent-sdk runtime. */
+  mayAsk?: boolean;
 }
 
 const RUNTIMES: RuntimeName[] = ['text', 'agent-sdk'];
@@ -41,6 +45,9 @@ export function loadRoles(file = rolesFile()): Record<string, Role> {
     const runtime = r.runtime ?? 'text';
     if (!RUNTIMES.includes(runtime)) {
       throw new Error(`${file}: role "${name}" has runtime "${runtime}"; expected one of ${RUNTIMES.join(', ')}`);
+    }
+    if (r.mayAsk && runtime !== 'agent-sdk') {
+      throw new Error(`${file}: role "${name}" sets mayAsk, which needs runtime agent-sdk; it has "${runtime}"`);
     }
     const prompt = r.prompt ? readFileSync(path.resolve(path.dirname(file), r.prompt), 'utf8') : undefined;
     roles[name] = { ...r, name, runtime, prompt };

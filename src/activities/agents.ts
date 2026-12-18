@@ -15,6 +15,7 @@
 // Runtime's pino adapter routes it through our shared logger.
 
 import { Context } from '@temporalio/activity';
+import { loadFlows, type Catalogue } from '../flows';
 import { getRole, loadRoles, type Role, type RuntimeName } from '../roles';
 import { runtimes, type AgentInput, type AgentResult } from '../runtimes';
 import { withHeartbeat } from '../runtimes/heartbeat';
@@ -29,6 +30,17 @@ export async function roleRuntimes(): Promise<Record<string, RuntimeName>> {
 /** Whether a role names a stronger model to retry on. */
 export async function escalationAvailable(name: string): Promise<boolean> {
   return !!getRole(name).escalationModel;
+}
+
+/** The flows this worker can run and the roles they may name, read from disk on each call. */
+export async function flowCatalogue(): Promise<Catalogue> {
+  const roles = Object.values(loadRoles());
+  const { flows, rejected } = loadFlows(roles.map((r) => r.name));
+  for (const left of rejected) Context.current().log.warn('flow file left out', { ...left });
+  return {
+    flows,
+    roles: roles.map((r) => ({ name: r.name, ...(r.description ? { description: r.description } : {}), mayAsk: !!r.mayAsk })),
+  };
 }
 
 function escalated(role: Role): Role {

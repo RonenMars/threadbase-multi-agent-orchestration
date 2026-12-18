@@ -3,4 +3,5 @@
 export { turnWorkflow } from './turn';
 export { pipelineWorkflow } from '../threadbase/pipeline';
 export { orchestratorWorkflow } from '../threadbase/orchestrator';
+export { catalogueWorkflow } from '../threadbase/catalogue';
 export { stageQuery, queueDepthQuery, userInputSignal } from '../threadbase/signals';

@@ -64,6 +64,19 @@ describe('roles', () => {
     expect(getRole('nobody', file)).toEqual({ name: 'nobody', runtime: 'text' });
   });
 
+  it('reads a description and the permission to ask on an agent-sdk role', () => {
+    const file = rolesFile('coder:\n  runtime: agent-sdk\n  mayAsk: true\n  description: Writes code.\n');
+    expect(getRole('coder', file)).toMatchObject({ mayAsk: true, description: 'Writes code.' });
+  });
+
+  it.each(['runtime: text\n  mayAsk: true', 'mayAsk: true'])('rejects the permission to ask on a text role (%s)', (body) => {
+    expect(() => loadRoles(rolesFile(`weaver:\n  ${body}\n`))).toThrow(/role "weaver".*mayAsk/);
+  });
+
+  it('accepts mayAsk: false on a text role', () => {
+    expect(loadRoles(rolesFile('weaver:\n  mayAsk: false\n')).weaver.runtime).toBe('text');
+  });
+
   it('rejects an unknown runtime', () => {
     expect(() => loadRoles(rolesFile('weaver:\n  runtime: gpt\n'))).toThrow(/runtime "gpt"/);
   });
