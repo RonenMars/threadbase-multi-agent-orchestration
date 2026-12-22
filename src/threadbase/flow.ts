@@ -57,6 +57,7 @@ export function toProgress(definition: FlowDefinition, event: FlowEvent): Progre
         payload: {
           gateId: event.gateId,
           prompt: event.question,
+          ...(kind === 'agent' ? { intent: 'question' } : {}),
           ...(event.detail ? { detail: event.detail } : {}),
           options: event.options.map((o) => o.label),
           ...(noteOptions.length ? { noteOptions } : {}),

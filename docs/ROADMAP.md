@@ -55,7 +55,7 @@ What it finds becomes the next milestone.
 - **Structured error codes on the streamer's PTY endpoints.** Multi-agent endpoints return `{error, code}`; the older PTY endpoints return only `{error}`. Retrofit them when the mobile app needs to tell PTY errors apart, a second consumer wants typed errors, or the untyped shape causes a real bug. Design: [`plans/structured-error-codes-retrofit.md`](plans/structured-error-codes-retrofit.md).
   Tracked in [threadbase-streamer#1405](https://github.com/RonenMars/threadbase-streamer/issues/1405).
 
-- **Agent questions.** The catalogue already lists which roles set `mayAsk`, but no step asks a person anything mid-step yet.
+- **Agent questions.** Flow agents with `mayAsk` can now ask mid-step. Streamer and mobile support for typed answers is still pending.
   That is U24 of the multi-flow runs plan, after the streamer and the app can show a run.
 - **A `tests` step.** No shipped role can run tests, so `build-feature` checks the work by reading it.
   The recording rules for a Playwright `tests` step are listed in the multi-flow runs plan, under deferred work.

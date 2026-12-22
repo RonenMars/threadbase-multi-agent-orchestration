@@ -49,6 +49,8 @@ export function busy() {
 }
 
 export interface Fakes {
+  processTask?: (task: Task, call: AgentCall) => Promise<Draft>;
+  projectPath?: string;
   /** Per checking role, whether each of its calls approves. A call with no entry approves. */
   verdicts?: Record<string, boolean[]>;
   /** Replaces the agent fake for a role. */
@@ -63,11 +65,11 @@ export interface Fakes {
 
 export type Session = Awaited<ReturnType<typeof open>>;
 
-async function open(env: TestWorkflowEnvironment, taskQueue: string, events: ProgressEvent[], definition: FlowDefinition | null) {
+async function open(env: TestWorkflowEnvironment, taskQueue: string, events: ProgressEvent[], definition: FlowDefinition | null, projectPath?: string) {
   const handle = await env.client.workflow.start('orchestratorWorkflow', {
     taskQueue,
     workflowId: `session-${nanoid(6)}`,
-    args: ['sess-run', definition ? { definition } : {}],
+    args: ['sess-run', definition ? { definition, projectPath } : {}],
   });
   const of = (turnId: string) => events.filter((e) => e.turnId === turnId);
   const ended = (turnId: string) =>
@@ -130,11 +132,11 @@ export async function withSession(
     defaultHeartbeatThrottleInterval: 50,
     activities: {
       resolveFlow: fakes.resolveFlow ?? resolveFlow,
-      processTask: async (task: Task, call: AgentCall): Promise<Draft> => {
+      processTask: fakes.processTask ?? (async (task: Task, call: AgentCall): Promise<Draft> => {
         const n = next(call.role);
         const content = (await fakes.agent?.[call.role]?.(task)) ?? `${call.role} ${n}`;
         return { taskId: task.id, content };
-      },
+      }),
       reviewTask: async (draft: Draft, call: AgentCall): Promise<Review> => {
         const own = fakes.check?.[call.role];
         if (own) return own();
@@ -150,7 +152,7 @@ export async function withSession(
     },
   });
   await worker.runUntil(async () => {
-    const s = await open(env, taskQueue, events, definition);
+    const s = await open(env, taskQueue, events, definition, fakes.projectPath);
     try {
       await body(s);
     } finally {

@@ -7,7 +7,7 @@
 //   npx tsx scripts/record-run.ts ../../tb-agent-types/<worktree>/fixtures/build-feature-run.json
 //
 // The run is scripted with stub agents: the spec check approves, `review`
-// rejects once, `verify` rejects once, and the spec card is answered Approve.
+// rejects once, `verify` rejects once, the spec is approved, and dev asks which database to use.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
@@ -36,6 +36,12 @@ export async function recordRun(): Promise<ProgressEvent[]> {
       activities: {
         resolveFlow,
         processTask: async (task: Task, call: AgentCall): Promise<Draft> => {
+          if (call.role === 'weaver' && count.weaver === 1) {
+            if (!call.resume) {
+              return { taskId: task.id, content: '', question: { sessionId: 'sdk-dev', question: 'Which database?', suggestions: ['SQLite'] } };
+            }
+            if (call.resume !== 'sdk-dev' || task.prompt !== 'SQLite') throw new Error('Wrong question resume');
+          }
           count[call.role] = (count[call.role] ?? 0) + 1;
           return { taskId: task.id, content: `${call.role} output ${count[call.role]}` };
         },
@@ -49,7 +55,7 @@ export async function recordRun(): Promise<ProgressEvent[]> {
           events.push(ev);
           if (ev.type !== 'gate_open') return;
           const { gateId, options } = ev.payload as { gateId: string; options: string[] };
-          await env.client.workflow.getHandle(`turn-${TURN}`).signal('gateAnswer', { gateId, optionIndex: options.indexOf('Approve') });
+          await env.client.workflow.getHandle(`turn-${TURN}`).signal('gateAnswer', { gateId, optionIndex: options.indexOf(ev.step?.id === 'dev' ? 'SQLite' : 'Approve') });
         },
       },
     });
@@ -57,7 +63,7 @@ export async function recordRun(): Promise<ProgressEvent[]> {
       const session = await env.client.workflow.start('orchestratorWorkflow', {
         taskQueue: 'rec-run',
         workflowId: `session-${SESSION}`,
-        args: [SESSION, { flow: 'build-feature' }],
+        args: [SESSION, { flow: 'build-feature', projectPath: '/recording' }],
       });
       await session.signal('userInput', { turnId: TURN, prompt: 'Add a contact form to the site.', conversationHistory: [] });
       // No `result()`: awaiting one lets the test server skip time, up to the session's execution timeout.

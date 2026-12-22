@@ -11,6 +11,7 @@ import {
   condition,
   isCancellation,
   log,
+  patched,
   proxyActivities,
   proxyLocalActivities,
   setHandler,
@@ -18,7 +19,7 @@ import {
 } from '@temporalio/workflow';
 import type { Duration } from '@temporalio/common';
 import type { ProgressEvent, RunEnding } from '@threadbase-sh/agent-types';
-import { AnswerInbox, overrules, runFlow, size, type FlowEvent, type Start, type Step } from '../engine/flow';
+import { AnswerInbox, overrules, runFlow, size, type FlowEvent, type Pair, type Start, type Step } from '../engine/flow';
 import type * as agentActivities from '../activities/agents';
 import type { AgentCall, FlowRunInput, RunState } from '../shared/types';
 import { createSeq } from '../workflows/eventSeq';
@@ -128,10 +129,16 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
     await sendProgressEvent(ev);
   }
 
+  const questions = projectPath && patched('agent-questions');
   const runtimeOf = projectPath ? await roleRuntimes() : {};
   const call = (role: string): AgentCall => ({ role, ...(projectPath ? { cwd: projectPath } : {}) });
   const tier = (role: string) => (runtimeOf[role] === 'agent-sdk' ? sdk : text);
-  const instructions = (id: string) => definition.steps.find((s) => s.id === id)?.instructions;
+  const instructions = (id: string, pairs?: Pair[]) => {
+    const own = definition.steps.find((s) => s.id === id)?.instructions;
+    if (!pairs) return own;
+    const answers = pairs.map(pair => `Question: ${pair.question}\nAnswer: ${pair.answer}`);
+    return [own, ...answers].filter(Boolean).join('\n\n');
+  };
   const noted = new Set<string>();
   // A role's note, such as a fallback it took, is shown once a run.
   async function note(event: { step: Step; attempt: number }, role: string, out: { note?: string }): Promise<void> {
@@ -159,7 +166,14 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
         break;
       case 'gate_open':
         card = event;
-        state.card = { step: event.step.id, attempt: event.attempt, gateId: event.gateId, question: event.question, options: event.options.map((o) => o.label) };
+        state.card = {
+          ...(event.step.kind === 'agent' ? { intent: 'question' as const } : {}),
+          step: event.step.id,
+          attempt: event.attempt,
+          gateId: event.gateId,
+          question: event.question,
+          options: event.options.map((o) => o.label),
+        };
         break;
       case 'gate_closed': {
         const action = card?.options[event.optionIndex]?.action;
@@ -173,6 +187,10 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
       }
       case 'finished':
         finishing = true;
+        if (event.ending === 'stopped') {
+          const active = running();
+          if (active) active.status = 'stopped';
+        }
         state.ending = event.ending;
         break;
     }
@@ -240,16 +258,16 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
   }
 
   const loop = () => runFlow(toSteps(definition), {
-    async agent(step, { attempt, earlier, previous, notes, stronger }) {
-      const own = instructions(step.id);
+    async agent(step, { attempt, earlier, previous, notes, stronger, pairs, resume }) {
+      const own = instructions(step.id, pairs);
       const fixed = [prompt, own, previous, notes].reduce((n, part) => n + size(part ?? ''), 0);
       const fitted = fit(conversationHistory, earlier, fixed);
       const draft = await (stronger ? sdk : tier(step.role)).processTask(
         {
           id: turnId,
           sessionId,
-          prompt,
-          context: agentContext({
+          prompt: resume ? resume.answer : prompt,
+          context: resume ? undefined : agentContext({
             leftOut: leftOut + fitted.dropped,
             history: fitted.history,
             earlier: fitted.outputs,
@@ -258,14 +276,19 @@ export async function flowRunWorkflow(input: FlowRunInput): Promise<FlowRunResul
             notes,
           }),
         },
-        { ...call(step.role), ...(stronger ? { escalate: true } : {}) },
+        {
+          ...call(step.role),
+          ...(stronger ? { escalate: true } : {}),
+          ...(questions ? { questions: true } : {}),
+          ...(resume ? { resume: resume.sessionId } : {}),
+        },
       );
       await note({ step, attempt }, step.role, draft);
-      return draft.content;
+      return questions && draft.question ? draft.question : draft.content;
     },
-    async check(step, { attempt, target, earlier }) {
+    async check(step, { attempt, target, earlier, pairs }) {
       const review = await tier(step.role).reviewTask(
-        { taskId: turnId, content: checkDraft(target, earlier, instructions(step.id)) },
+        { taskId: turnId, content: checkDraft(target, earlier, instructions(step.id, pairs)) },
         call(step.role),
       );
       await note({ step, attempt }, step.role, review);

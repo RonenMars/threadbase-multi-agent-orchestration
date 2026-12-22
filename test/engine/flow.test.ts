@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AnswerInbox, runFlow } from '../../src/engine/flow';
-import type { AgentInput, CheckInput, FlowEvent, Option, Start, Step } from '../../src/engine/flow';
+import type { AgentQuestion, AgentInput, CheckInput, FlowEvent, Option, Start, Step } from '../../src/engine/flow';
 
 type Answer = number | 'timeout' | { option: number; text: string };
 
@@ -14,7 +14,7 @@ interface Script {
   verdicts?: Record<string, boolean[]>;
   answers?: Answer[];
   canEscalate?: boolean;
-  output?: (id: string, attempt: number) => string;
+  output?: (id: string, attempt: number) => string | AgentQuestion;
   start?: Start;
 }
 
@@ -532,5 +532,53 @@ describe('runFlow: decision steps', () => {
     expect(closed).toMatchObject({ optionIndex: 2, timedOut: true });
     expect(closed).not.toHaveProperty('text');
     expect(result.ending).toBe('stopped');
+  });
+});
+
+describe('agent questions', () => {
+  const question = { question: 'Which database?', suggestions: ['SQLite'], sessionId: 'sdk-dev' };
+  const steps = buildFeature.slice(1);
+
+  it('resumes the same attempt and gives the pair to rework and later checks', async () => {
+    let first = true;
+    const r = await run(steps, {
+      output: () => {
+        if (!first) return 'done';
+        first = false;
+        return question;
+      },
+      answers: [0],
+      verdicts: { review: [false, true] },
+    });
+    expect(r.calls).toEqual(['dev#1', 'dev#1', 'review#1', 'dev#2', 'review#2', 'tests#1']);
+    expect(r.agentInputs['dev#1'].resume).toEqual({ sessionId: 'sdk-dev', answer: 'SQLite' });
+    const pairs = [{ question: 'Which database?', answer: 'SQLite' }];
+    expect(r.agentInputs['dev#2'].pairs).toEqual(pairs);
+    expect(r.checkInputs['tests#1'].pairs).toEqual(pairs);
+    expect(r.opened[0].options.map(o => o.label)).toEqual(['SQLite', 'Stop the run']);
+  });
+
+  it('allows a typed answer only on a question', async () => {
+    const inbox = new AnswerInbox();
+    inbox.open('decision', 2);
+    expect(inbox.answer({ gateId: 'decision', text: 'Postgres' })).toBe(false);
+    let first = true;
+    const r = await run(steps, {
+      output: () => {
+        if (!first) return 'done';
+        first = false;
+        return { ...question, suggestions: [] };
+      },
+      answers: [{ option: -1, text: 'Postgres' }],
+    });
+    expect(r.agentInputs['dev#1'].resume?.answer).toBe('Postgres');
+    expect(r.closed[0]).toMatchObject({ optionIndex: -1, timedOut: false });
+  });
+
+  it.each([1, 'timeout'] as const)('stops without resuming on %s', async answer => {
+    const r = await run(steps, { output: () => question, answers: [answer] });
+    expect(r.result).toMatchObject({ ending: 'stopped', stoppedAt: 'dev' });
+    expect(r.waits).toEqual(['24 hours']);
+    expect(r.calls).toEqual(['dev#1']);
   });
 });

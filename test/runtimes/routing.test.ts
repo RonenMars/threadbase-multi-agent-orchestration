@@ -16,7 +16,7 @@ let AgentLimitError: typeof import('../../src/runtimes/agent-sdk').AgentLimitErr
 beforeAll(async () => {
   vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'roles-'));
-  writeFileSync(path.join(dir, 'roles.yaml'), 'weaver:\n  runtime: agent-sdk\nburler:\n  runtime: agent-sdk\n');
+  writeFileSync(path.join(dir, 'roles.yaml'), 'weaver:\n  runtime: agent-sdk\n  mayAsk: true\nburler:\n  runtime: agent-sdk\n');
   vi.stubEnv('ROLES_FILE', path.join(dir, 'roles.yaml'));
   agents = await import('../../src/activities/agents');
   ({ runtimes } = await import('../../src/runtimes'));
@@ -66,4 +66,26 @@ describe('agent activities', () => {
     expect(err).toBeInstanceOf(ApplicationFailure);
     expect(err.nonRetryable).toBe(true);
   });
+});
+
+it('asks and resumes only for an opted-in SDK agent in a flow', async () => {
+  const call = { role: 'weaver', cwd: '/repo', questions: true };
+  const question = { kind: 'question', content: 'Which database?', suggestions: ['SQLite'] };
+  const sdk = vi.spyOn(runtimes['agent-sdk'], 'run').mockResolvedValue({
+    sessionId: 'sdk1', content: 'ordinary draft', structured: question, costUsd: 0,
+  });
+  expect(await run(agents.processTask, task, call)).toMatchObject({
+    question: { sessionId: 'sdk1', question: 'Which database?', suggestions: ['SQLite'] },
+  });
+  expect(sdk.mock.calls[0][1].schema).toBeDefined();
+  for (const other of [{ ...call, role: 'burler' }, { ...call, questions: false }]) {
+    expect(await run(agents.processTask, task, other)).toEqual({ taskId: 't1', content: 'ordinary draft' });
+    expect(sdk.mock.calls.at(-1)![1].schema).toBeUndefined();
+  }
+  sdk.mockResolvedValueOnce({ content: '', costUsd: 0, structured: { kind: 'result', content: 'done', suggestions: [] } });
+  expect(await run(agents.processTask, { ...task, prompt: 'SQLite' }, { ...call, resume: 'sdk1' }))
+    .toEqual({ taskId: 't1', content: 'done' });
+  expect(sdk.mock.calls.at(-1)![2].resume).toBe('sdk1');
+  sdk.mockResolvedValueOnce({ content: '', costUsd: 0, structured: { approved: true, notes: 'ok' } });
+  expect(await run(agents.reviewTask, { taskId: 't1', content: 'draft' }, call)).toMatchObject({ approved: true });
 });

@@ -30,9 +30,9 @@ export class GateInbox {
   }
 
   /** True when the answer was accepted. */
-  answer({ gateId, optionIndex }: GateAnswer): boolean {
+  answer({ gateId, optionIndex }: GateAnswer, allowText = false): boolean {
     if (gateId !== this.openGateId || this.chosen !== undefined) return false;
-    if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= this.count) return false;
+    if (!Number.isInteger(optionIndex) || optionIndex < (allowText ? -1 : 0) || optionIndex >= this.count) return false;
     this.chosen = optionIndex;
     return true;
   }
