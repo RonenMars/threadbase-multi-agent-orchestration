@@ -7,7 +7,7 @@
 //
 // Like run.ts, this file names no product and does no IO of its own.
 
-import type { GateAnswer, PipelineIO, Verdict } from './pipeline';
+import type { PipelineIO, Verdict } from './pipeline';
 import { GateInbox } from './run';
 
 export type Action = 'continue' | 'continue-skip-decisions' | 'retry' | 'retry-stronger' | 'stop';
@@ -60,7 +60,20 @@ export interface Output {
   content: string;
 }
 
+export interface AgentQuestion {
+  question: string;
+  suggestions: string[];
+  sessionId: string;
+}
+
+export interface Pair {
+  question: string;
+  answer: string;
+}
+
 export interface AgentInput {
+  pairs?: Pair[];
+  resume?: { sessionId: string; answer: string };
   /** 1 on the step's first run. */
   attempt: number;
   /** The latest output of every earlier agent step, in step order. */
@@ -73,6 +86,7 @@ export interface AgentInput {
 }
 
 export interface CheckInput {
+  pairs?: Pair[];
   attempt: number;
   target: Output;
   earlier: Output[];
@@ -88,7 +102,7 @@ export type FlowEvent =
   | { kind: 'finished'; content: string; ending: 'finished' | 'stopped'; overruled: string[]; stoppedAt?: string };
 
 export interface FlowIO extends Pick<PipelineIO, 'canEscalate' | 'newId' | 'wait'> {
-  agent(step: AgentStep, input: AgentInput): Promise<string>;
+  agent(step: AgentStep, input: AgentInput): Promise<string | AgentQuestion>;
   check(step: CheckStep, input: CheckInput): Promise<Verdict>;
   emit(event: FlowEvent): Promise<void>;
 }
@@ -115,13 +129,18 @@ export interface FlowResult {
 export class AnswerInbox extends GateInbox {
   text: string | undefined;
 
-  open(gateId: string, optionCount: number): void {
+  private question = false;
+
+  open(gateId: string, optionCount: number, question = false): void {
     super.open(gateId, optionCount);
+    this.question = question;
     this.text = undefined;
   }
 
-  answer(answer: GateAnswer & { text?: string }): boolean {
-    if (!super.answer(answer)) return false;
+  answer(answer: { gateId: string; optionIndex?: number; text?: string }): boolean {
+    const { gateId, optionIndex = -1, text } = answer;
+    if (optionIndex === -1 && !(this.question && typeof text === 'string' && text.trim())) return false;
+    if (!super.answer({ gateId, optionIndex }, this.question)) return false;
     this.text = answer.text;
     return true;
   }
@@ -171,6 +190,7 @@ export async function runFlow(
 ): Promise<FlowResult> {
   // Maps, not objects: a step id may be the name of an object method.
   const outputs = new Map(Object.entries(start.outputs ?? {}));
+  const pairs: Pair[] = [];
   const attempts = new Map<string, number>();
   const sentBack = new Map<string, number>();
   const overruled: string[] = [];
@@ -208,7 +228,7 @@ export async function runFlow(
       options = kept;
     }
     const gateId = io.newId();
-    inbox.open(gateId, options.length);
+    inbox.open(gateId, options.length, step.kind === 'agent');
     await io.emit({
       kind: 'gate_open',
       step,
@@ -238,7 +258,9 @@ export async function runFlow(
       timedOut: !answered,
       ...(text === undefined ? {} : { text }),
     });
-    return { action: options[optionIndex]?.action ?? 'stop', text };
+    const chosen = options[optionIndex];
+    if (step.kind === 'agent' && answered && optionIndex === -1) return { action: 'continue' as const, text };
+    return { action: chosen?.action ?? 'stop', text, label: chosen?.label };
   }
 
   let i = start.index ?? 0;
@@ -260,15 +282,29 @@ export async function runFlow(
       // go to its first agent step, after any send-back notes.
       const told = [previous !== undefined ? notes : undefined, carried].filter(Boolean).join('\n\n') || undefined;
       carried = undefined;
-      const content = cut(
-        await io.agent(step, {
-          attempt,
-          earlier: earlier(i),
-          ...(previous === undefined ? {} : { previous }),
-          ...(told === undefined ? {} : { notes: told }),
-          ...(stronger === step.id ? { stronger: true as const } : {}),
-        }),
-      );
+      const input: AgentInput = {
+        attempt,
+        earlier: earlier(i),
+        ...(pairs.length ? { pairs: [...pairs] } : {}),
+        ...(previous === undefined ? {} : { previous }),
+        ...(told === undefined ? {} : { notes: told }),
+        ...(stronger === step.id ? { stronger: true } : {}),
+      };
+      let reply = await io.agent(step, input);
+      while (typeof reply !== 'string') {
+        const options: Option[] = reply.suggestions.map(label => ({ label, action: 'continue' }));
+        options.push({ label: 'Stop the run', action: 'stop' });
+        const choice = await ask(step, attempt, { question: reply.question, options }, i);
+        if (choice.action === 'stop') {
+          stoppedAt = step.id;
+          break;
+        }
+        const answer = choice.label ?? choice.text!;
+        pairs.push({ question: reply.question, answer });
+        reply = await io.agent(step, { ...input, resume: { sessionId: reply.sessionId, answer } });
+      }
+      if (typeof reply !== 'string') break;
+      const content = cut(reply);
       if (stronger === step.id) stronger = undefined;
       outputs.set(step.id, content);
       await io.emit({ kind: 'output', step, attempt, content });
@@ -288,6 +324,7 @@ export async function runFlow(
       const target = steps[back].id;
       const verdict = await io.check(step, {
         attempt,
+        ...(pairs.length ? { pairs: [...pairs] } : {}),
         target: { id: target, content: outputs.get(target) ?? '' },
         earlier: earlier(i),
       });

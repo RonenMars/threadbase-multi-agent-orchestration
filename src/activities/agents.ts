@@ -63,9 +63,19 @@ function escalated(role: Role): Role {
   return { ...role, model: role.escalationModel ?? role.model, ...(effort ? { effort } : {}) };
 }
 
-async function runRole(call: AgentCall, input: AgentInput): Promise<{ result: AgentResult; note?: string }> {
+const STEP_SCHEMA = {
+  type: 'object',
+  properties: {
+    kind: { type: 'string', enum: ['result', 'question'], description: 'Ask only if a user answer is needed to finish this step.' },
+    content: { type: 'string', description: 'The completed work or the question to ask.' },
+    suggestions: { type: 'array', items: { type: 'string' }, description: 'Suggested answers, empty for a result.' },
+  },
+  required: ['kind', 'content', 'suggestions'],
+  additionalProperties: false,
+};
+
+async function runRole(call: AgentCall, input: AgentInput, base = getRole(call.role)): Promise<{ result: AgentResult; note?: string }> {
   const ctx = Context.current();
-  const base = getRole(call.role);
   const role = call.escalate ? escalated(base) : base;
   const sdk = role.runtime === 'agent-sdk' && !!call.cwd;
   const note = role.runtime === 'agent-sdk' && !call.cwd
@@ -74,6 +84,7 @@ async function runRole(call: AgentCall, input: AgentInput): Promise<{ result: Ag
   const key = sdk ? `${ctx.info.workflowExecution?.workflowId}:${call.cwd}` : undefined;
   const result = await withHeartbeat(key, (signal, beat) =>
     runtimes[sdk ? 'agent-sdk' : 'text'].run(role, input, {
+      ...(call.resume ? { resume: call.resume } : {}),
       cwd: sdk ? call.cwd : undefined,
       signal,
       onMessage: beat,
@@ -97,10 +108,14 @@ export async function processTask(task: Task, call: AgentCall = { role: 'weaver'
   });
 
   try {
+    const role = getRole(call.role);
+    const questions = call.questions && call.cwd && role.runtime === 'agent-sdk' && role.mayAsk === true;
+    if (call.resume && !questions) throw new Error('Cannot resume an agent question without its SDK role and directory');
     const { result, note } = await runRole(call, {
+      ...(questions ? { schema: STEP_SCHEMA } : {}),
       prompt: `${task.context ?? ''}\n\n${task.prompt}`.trim(),
       maxTokens: 4096,
-    });
+    }, role);
     ctx.log.info('processTask done', {
       taskId: task.id,
       sessionId: task.sessionId,
@@ -108,6 +123,15 @@ export async function processTask(task: Task, call: AgentCall = { role: 'weaver'
       ...result.stats,
       contentLength: result.content.length,
     });
+    if (questions) {
+      const reply = result.structured as { kind: 'result' | 'question'; content: string; suggestions: string[] };
+      if (reply.kind === 'result') return { taskId: task.id, content: reply.content };
+      if (!result.sessionId || !reply.content.trim()) throw new Error('Missing SDK session or question');
+      return {
+        taskId: task.id, content: '',
+        question: { sessionId: result.sessionId, question: reply.content, suggestions: reply.suggestions },
+      };
+    }
     return { taskId: task.id, content: result.content, ...(note ? { note } : {}) };
   } catch (err) {
     ctx.log.error('processTask failed', {

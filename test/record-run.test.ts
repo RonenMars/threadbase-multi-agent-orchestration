@@ -43,7 +43,11 @@ describe('scripts/record-run.ts', () => {
       ['spec', 1], ['check-spec', 1], ['approve-spec', 1], ['design', 1], ['dev', 1], ['review', 1], ['dev', 2],
       ['review', 2], ['verify', 1], ['dev', 3], ['review', 3], ['verify', 2], [undefined, undefined],
     ]);
-    expect(events.filter((e) => e.type === 'gate_closed').map((e) => e.payload)).toMatchObject([{ optionIndex: 0, timedOut: false }]);
+    expect(events.filter(e => e.type === 'gate_open')).toMatchObject([
+      { step: { id: 'approve-spec' } },
+      { step: { id: 'dev', attempt: 1 }, payload: { intent: 'question', prompt: 'Which database?', options: ['SQLite', 'Stop the run'] } },
+    ]);
+    expect(events.filter((e) => e.type === 'gate_closed').map((e) => e.payload)).toMatchObject([{ optionIndex: 0, timedOut: false }, { optionIndex: 0, timedOut: false }]);
     expect(events.at(-1)).toMatchObject({ type: 'agent_output', stage: 'done', ending: 'finished', flow: { name: 'build-feature' } });
     expect(events.filter((e) => e.ending !== undefined)).toHaveLength(1);
     expect(events.map(faults).flat()).toEqual([]);

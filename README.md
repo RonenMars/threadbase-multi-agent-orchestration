@@ -36,6 +36,10 @@ phone ──▶ tb-streamer ──start / signal──▶ Temporal ──▶ thi
 - **A check that has used its send-backs** asks "What now?": Try again, Continue anyway, Retry on a stronger model, or Stop.
   A decision card with no `onTimeout` stops the run after its timeout, 24 hours by default.
   An `onTimeout` that tries again does so once a run; the next timeout of that card stops the run.
+- **Agent questions** are opt-in with `mayAsk: true` on an `agent-sdk` role in a project directory.
+  Use one worker host with the same home and working directory so the SDK can resume the asking session.
+  A suggested answer or typed reply resumes the same attempt. Later steps and retries receive the question and answer.
+  Stop or 24 hours without an answer ends the run. Checks always return verdicts.
 - **Events name their flow and step.** Each event carries `flow`, `step` (id, label, kind, position, attempt, role), and the last one `ending`: `finished`, `stopped` or `failed`.
   `stage` keeps the values an older app knows: an agent step is `processing`, then `rework`; a check is `review`; a decision is `sign-off`.
 - **`stop` on the session** (`{ turnId }`) stops that run, or drops the message if no run has taken it yet.

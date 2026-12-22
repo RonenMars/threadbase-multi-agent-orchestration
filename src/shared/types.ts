@@ -10,6 +10,7 @@ export interface Task {
 }
 
 export interface Draft {
+  question?: import('../engine/flow').AgentQuestion;
   taskId: string;
   content: string;
   /** Shown to the user before the output, e.g. why a role ran without tools. */
@@ -25,6 +26,8 @@ export interface Review {
 
 /** Which role an agent activity runs, and the directory an agent-sdk role works in. */
 export interface AgentCall {
+  questions?: boolean;
+  resume?: string;
   role: string;
   cwd?: string;
   /** Run the role on its escalation model and effort. */
@@ -86,7 +89,7 @@ export interface RunState {
   /** The checks a person overruled with "continue". */
   overruled: string[];
   /** The card that waits for an answer. The where-to-start card names the step it offers and attempt 0. */
-  card?: { step: string; attempt: number; gateId: string; question: string; options: string[] };
+  card?: { intent?: 'question'; step: string; attempt: number; gateId: string; question: string; options: string[] };
   ending?: RunEnding;
 }
 

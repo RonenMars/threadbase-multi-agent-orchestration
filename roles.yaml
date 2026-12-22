@@ -25,8 +25,7 @@
 #   maxTurns:       defaults to 50
 #   mcpServers:     { <name>: { url, headers? } }, HTTP servers only
 #   mayAsk:         true marks the role as one that may put a question to the
-#                   person mid-step. The catalogue lists it, but no step asks
-#                   yet. Rejected on a text role
+#                   person mid-step in a flow. Requires agent-sdk and a project directory.
 
 weaver:
   runtime: text

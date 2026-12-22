@@ -112,9 +112,9 @@ describe('orchestratorWorkflow with a project path', () => {
     });
 
     expect(s.calls).toEqual([
-      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo' } },
+      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo', questions: true } },
       { activity: 'reviewTask', call: { role: 'burler', cwd: '/repo' } },
-      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo' } },
+      { activity: 'processTask', call: { role: 'weaver', cwd: '/repo', questions: true } },
       { activity: 'reviewTask', call: { role: 'burler', cwd: '/repo' } },
     ]);
     expect(s.lookups()).toBe(1);
