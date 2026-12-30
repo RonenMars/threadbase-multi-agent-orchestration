@@ -1,6 +1,7 @@
 # Spec first: a writer turns the request into a spec, you approve it, and every
 # later step works from it. The checkers get the approved spec with the work.
-# With roles.yaml as shipped, no step edits the project or runs tests.
+# With roles.yaml as shipped, no step edits the project or runs tests: dev writes
+# the change as text, and the checkers judge that text.
 
 name: build-feature
 version: 1
@@ -32,14 +33,22 @@ steps:
 
   - id: dev
     role: weaver
-    instructions: Build what the approved spec and the design describe.
+    instructions: >-
+      Build what the approved spec and the design describe.
+      If you have no tools to edit files here, write the change as text instead: the path and full new content of every file it adds or changes.
 
   - id: review
     role: burler
-    instructions: Judge the work against the approved spec.
+    instructions: >-
+      Judge the work against the approved spec.
+      If the work is written out as text because its step had no tools to edit files, judge that text as the change:
+      do not reject it because no file was modified or no test was run.
     onReject: { backTo: dev, max: 2 }
 
   - id: verify
     role: burler
-    instructions: Check every acceptance scenario in the spec against the work. Reject when one is not met, or when an item is neither built nor deferred in the spec, and name it.
+    instructions: >-
+      Check every acceptance scenario in the spec against the work. Reject when one is not met, or when an item is neither built nor deferred in the spec, and name it.
+      If the work is written out as text because its step had no tools to edit files, judge that text as the change:
+      do not reject it because no file was modified or no test was run.
     onReject: { backTo: dev, max: 2 }
